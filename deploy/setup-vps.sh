@@ -32,8 +32,9 @@ if [ ! -f deploy/.env ]; then
   sed -i 's/^PQCHAIN_DOMAIN=.*/PQCHAIN_DOMAIN=:80/' deploy/.env
 fi
 
-echo "==> [4/4] Building & launching PQChain Seed Node + Caddy HTTPS..."
-docker compose --env-file deploy/.env -f deploy/docker-compose.vps.yml up -d --build
+echo "==> [4/4] Pulling prebuilt image & launching PQChain Seed Node + Caddy HTTPS..."
+docker compose --env-file deploy/.env -f deploy/docker-compose.vps.yml pull
+docker compose --env-file deploy/.env -f deploy/docker-compose.vps.yml up -d
 
 echo ""
 echo "PQChain Public Seed Node is running!"

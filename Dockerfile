@@ -19,6 +19,10 @@ RUN cargo build --release --locked
 # ==============================================================================
 FROM debian:bookworm-slim
 
+LABEL org.opencontainers.image.source="https://github.com/darkknight4563/pqchain"
+LABEL org.opencontainers.image.description="PQChain Protocol v4 Post-Quantum UTXO Blockchain Seed Node"
+LABEL org.opencontainers.image.licenses="MIT OR Apache-2.0"
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \

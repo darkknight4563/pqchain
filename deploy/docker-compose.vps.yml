@@ -1,12 +1,12 @@
 # Production Cloud VPS Stack: PQChain Public Seed Node + Automatic HTTPS (Caddy)
+# Pulls the prebuilt GHCR image (no Rust compilation on small 1-2 GB RAM VPS servers).
 # Run from the pqchain/ root directory:
-#   docker compose --env-file deploy/.env -f deploy/docker-compose.vps.yml up -d --build
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.vps.yml pull
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.vps.yml up -d
 
 services:
   pqchain-seed:
-    build:
-      context: ..
-      dockerfile: Dockerfile
+    image: ${PQCHAIN_IMAGE:-ghcr.io/darkknight4563/pqchain:latest}
     container_name: pqchain-seed
     restart: unless-stopped
     command:
