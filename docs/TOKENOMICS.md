@@ -10,7 +10,8 @@
 | **Initial Block Subsidy** | **50 PQC** per block | 50 PQC |
 | **Halving Interval** | Every **210,000 blocks** (~4 years at 10-min target) | 210,000 blocks |
 | **Target Block Time** | **10 minutes** (or configurable 60s variant) | 10 seconds |
-| **Difficulty Retargeting** | Automatic window retargeting, +/- 1 bit clamp | Every 10 blocks |
+| **Difficulty Retargeting** | 256-bit compact target (`nBits`), ×4 / ÷4 clamped retarget | Every 10 blocks |
+| **Coinbase Maturity** | **100 confirmations** before spending coinbase rewards | 100 blocks |
 | **Premine** | **0% hidden premine** | 0% |
 
 ---
@@ -39,6 +40,11 @@ To ensure PQChain funds ongoing development, independent security audits, seed i
   * **35%** DEX liquidity & cross-chain HTLC bridge market-making (`wPQC`)
   * **25%** Public seed nodes, explorer/RPC infrastructure & developer grants
 * **Why investors and exchanges respect this model:** Zero upfront lump-sum premine, 100% on-chain auditable treasury flows, automatic sunset, and time-locked release enforced directly by **PQScript**.
+
+#### Public Testnet Treasury Custody & Verification Disclosure
+* **Active Testnet Rule:** The public Protocol v4 testnet runs the **10% / sunset height 420,000** treasury split so the treasury code path matches the published tokenomics and is exercised in live consensus.
+* **Vault Structure:** A **2-of-3 cross-family PQScript P2PQSH multisig** combining one `ml-dsa-65` key (FIPS 204), one `slh-dsa-128f` key (FIPS 205), and one `slh-dsa-128s` key (FIPS 205). The vault's canonical redeem script will be published alongside `config/testnet.json` so anyone can independently recompute `SHA3-256("PQCHAIN_SCRIPT_V3" || canonical_script_json)` and verify the Bech32m `pq1...` treasury address is genuinely 2-of-3.
+* **Key Custody Transparency:** On the public testnet (where coins carry **zero monetary value**), all three encrypted vault keys are currently held by the project founder across separate storage devices to practice the operational ceremony. Before any audited mainnet genesis block is created, the final treasury split (Option A vs. Option B) will be decided and—if Option A is chosen—keys will be distributed to independent third-party signers.
 
 ### Option B — 100% Pure Fair-Launch PoW + Commercial Infrastructure Revenue
 * **100%** of block rewards go to miners (maximum regulatory simplicity as a pure PoW commodity).
