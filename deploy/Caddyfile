@@ -1,0 +1,14 @@
+{$PQCHAIN_DOMAIN::80} {
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    # Route root landing visitors to the Official Launch Site or keep Explorer at /explorer?
+    # Default keeps Explorer at /, Launch Site at /launch, WASM Wallet at /wallet, Whitepaper at /whitepaper,
+    # REST API at /api/*, and Coinbase Mesh / Rosetta at /rosetta/*.
+    reverse_proxy pqchain-seed:8081
+}

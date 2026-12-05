@@ -1,0 +1,40 @@
+{
+  "network": {
+    "blockchain": "pqchain",
+    "network": "testnet"
+  },
+  "online_url": "http://127.0.0.1:8081/rosetta",
+  "data_directory": "./rosetta-cli-data",
+  "http_timeout": 30,
+  "max_retries": 5,
+  "retry_elapsed_time": 10,
+  "max_online_connections": 16,
+  "max_sync_concurrency": 8,
+  "tip_delay": 300,
+  "log_configuration": false,
+  "data": {
+    "active_reconciliation_concurrency": 8,
+    "inactive_reconciliation_concurrency": 4,
+    "inactive_reconciliation_frequency": 250,
+    "log_blocks": false,
+    "log_transactions": false,
+    "log_balance_changes": false,
+    "log_reconciliations": false,
+    "ignore_reconciliation_error": false,
+    "exempt_accounts": "",
+    "bootstrap_balances": "",
+    "interesting_accounts": "",
+    "reconciliation_disabled": false,
+    "inactive_discrepancy_search_disabled": false,
+    "balance_tracking_disabled": false,
+    "coin_tracking_disabled": false,
+    "historical_balance_enabled": true,
+    "end_conditions": {
+      "reconciliation_coverage": {
+        "coverage": 0.95,
+        "from_tip": true,
+        "tip": true
+      }
+    }
+  }
+}

@@ -1,0 +1,63 @@
+# Production Cloud VPS Stack: PQChain Public Seed Node + Automatic HTTPS (Caddy)
+# Run from the pqchain/ root directory:
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.vps.yml up -d --build
+
+services:
+  pqchain-seed:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: pqchain-seed
+    restart: unless-stopped
+    command:
+      - node
+      - --data-dir=/data
+      - --p2p=0.0.0.0:19001
+      - --rpc=0.0.0.0:8081
+      - --network=${PQCHAIN_NETWORK:-testnet}
+      - --difficulty=${PQCHAIN_DIFFICULTY:-16}
+      - --target-block-time=${PQCHAIN_TARGET_BLOCK_TIME:-60}
+      - --initial-reward-pqc=${PQCHAIN_INITIAL_REWARD_PQC:-50}
+      - --halving-interval=${PQCHAIN_HALVING_INTERVAL:-210000}
+      - --bootstrap-peers=${PQCHAIN_BOOTSTRAP_PEERS:-}
+      - --advertise-p2p=${PQCHAIN_ADVERTISE_P2P:-}
+      - --faucet-wallet=${PQCHAIN_FAUCET_WALLET:-}
+      - --treasury-address=${PQCHAIN_TREASURY_ADDRESS:-}
+      - --treasury-bps=${PQCHAIN_TREASURY_BPS:-0}
+      - --treasury-sunset=${PQCHAIN_TREASURY_SUNSET:-420000}
+    ports:
+      # Public ML-KEM-768 encrypted P2P port
+      - "19001:19001"
+    volumes:
+      - pqchain_seed_data:/data
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      - PQCHAIN_ADMIN_TOKEN=${PQCHAIN_ADMIN_TOKEN:-}
+      - PQCHAIN_NODE_KEY_PASSPHRASE=${PQCHAIN_NODE_KEY_PASSPHRASE:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: "25m"
+        max-file: "5"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: pqchain-https
+    restart: unless-stopped
+    depends_on:
+      pqchain-seed:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - PQCHAIN_DOMAIN=${PQCHAIN_DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pqchain_seed_data:
+  caddy_data:
+  caddy_config:

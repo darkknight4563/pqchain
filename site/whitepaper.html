@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PQChain v4 — Technical Whitepaper &amp; Tokenomics</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --paper: #0f172a;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --ok: #10b981;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: var(--sans); line-height: 1.72;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(7, 11, 20, 0.9); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .topbar a, .topbar button {
+      font-size: 13px; font-weight: 700; text-decoration: none;
+      padding: 7px 14px; border-radius: 8px; cursor: pointer;
+    }
+    .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-primary { background: var(--cyan); color: #04101d; border: none; }
+    article {
+      max-width: 880px; margin: 34px auto 70px; padding: 48px 52px;
+      background: var(--paper); border: 1px solid var(--border); border-radius: 16px;
+    }
+    @media (max-width: 720px) { article { margin: 16px; padding: 24px 20px; } }
+    .meta { font-family: var(--mono); font-size: 12px; color: var(--cyan); text-transform: uppercase; letter-spacing: 1px; }
+    h1 { font-size: 32px; line-height: 1.2; margin: 10px 0 8px; color: #fff; }
+    .subtitle { color: var(--muted); font-size: 16px; margin-bottom: 28px; }
+    h2 {
+      font-size: 20px; margin: 36px 0 12px; padding-bottom: 6px;
+      border-bottom: 1px solid var(--border); color: #fff;
+    }
+    h3 { font-size: 16px; margin: 22px 0 8px; color: #cbd5e1; }
+    p, li { color: #cbd5e1; }
+    code { font-family: var(--mono); font-size: 0.9em; background: rgba(56, 189, 248, 0.1); padding: 2px 5px; border-radius: 5px; color: #7dd3fc; }
+    pre {
+      background: #060a14; border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12px; color: #bae6fd;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .callout {
+      border-left: 3px solid var(--cyan); background: rgba(56, 189, 248, 0.07);
+      padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 18px 0; font-size: 14px;
+    }
+
+    @media print {
+      body { background: #fff; color: #111; }
+      .topbar { display: none; }
+      article { border: none; background: #fff; margin: 0; padding: 0; max-width: none; }
+      h1, h2, h3 { color: #000; border-color: #ccc; }
+      p, li, td, th { color: #111; }
+      pre, code { background: #f3f4f6; color: #111; border-color: #d1d5db; }
+      .callout { background: #f8fafc; border-color: #0284c7; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div style="display:flex; gap:10px; align-items:center;">
+      <a class="btn-outline" id="backLaunch" href="/launch">&larr; Launch Site</a>
+      <a class="btn-outline" id="openWallet" href="/wallet">WASM Wallet</a>
+      <a class="btn-outline" id="openExplorer" href="/">Live Explorer</a>
+    </div>
+    <button class="btn-primary" onclick="window.print()">Print / Save PDF</button>
+  </div>
+
+  <article>
+    <div class="meta">PQChain Protocol v4.0 (Testnet, Unaudited) · Technical Whitepaper &amp; Tokenomics</div>
+    <h1>PQChain: A Crypto-Agile, Post-Quantum UTXO Blockchain</h1>
+    <p class="subtitle">
+      NIST FIPS 204 (ML-DSA-65), NIST FIPS 205 (SLH-DSA / SPHINCS+), Authenticated NIST FIPS 203 (ML-KEM-768) P2P,
+      256-Bit Compact-Target PoW, Historical Witness Pruning, SHA3-256 SPV Proofs, and the Hardened PQScript VM.
+    </p>
+
+    <h2>1. Abstract</h2>
+    <p>
+      Existing public blockchains depend on elliptic-curve cryptography (ECDSA / Ed25519) and classical Diffie-Hellman
+      key exchange—primitives broken in polynomial time by Shor's algorithm on a cryptographically relevant quantum
+      computer (CRQC). <strong>PQChain</strong> is a clean-slate Layer-1 UTXO Proof-of-Work blockchain written in pure
+      safe Rust (zero <code>unsafe</code> core cryptographic code, zero C dependencies) that eliminates classical
+      public-key assumptions across every layer while mitigating single-family cryptanalytic risk via native
+      <strong>cryptographic agility</strong>.
+    </p>
+    <p>
+      <strong>Protocol v4</strong> freezes the normative consensus ruleset for public testnet and independent security
+      audit (<code>docs/CONSENSUS-SPEC.md</code> and <code>docs/THREAT-MODEL.md</code>), verified by
+      <strong>31/31 automated integration tests</strong> covering consensus, MITM-resistant P2P, ACID storage,
+      PQScript VM bounds, encrypted wallets, and Rosetta v1.4.13 reconciliation.
+    </p>
+
+    <h2>2. Post-Quantum Cryptographic Architecture</h2>
+    <table>
+      <thead>
+        <tr><th>Version</th><th>Identifier</th><th>NIST Standard</th><th>Hardness Family</th><th>PK / Sig Size</th><th>Role</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>0x01</code></td><td><code>ml-dsa-65</code></td><td>FIPS 204</td><td>Module-Lattice (MLWE/MSIS)</td><td>1,952 B / 3,309 B</td><td>Fast everyday transactions</td></tr>
+        <tr><td><code>0x02</code></td><td><code>slh-dsa-128f</code></td><td>FIPS 205</td><td>Stateless Hash-Based (SHAKE256)</td><td>32 B / 17,088 B</td><td>Fast zero-lattice fallback</td></tr>
+        <tr><td><code>0x03</code></td><td><code>slh-dsa-128s</code></td><td>FIPS 205</td><td>Stateless Hash-Based (SHAKE256)</td><td>32 B / 7,856 B</td><td>Compact cold-storage vaults</td></tr>
+        <tr><td><code>0x04</code></td><td><code>pq-script</code></td><td>PQChain v4</td><td>Deterministic Stack VM</td><td>32 B Hash + Witness</td><td>Cross-family multisig, CLTV, HTLC</td></tr>
+      </tbody>
+    </table>
+
+    <pre>address_payload = [ scheme_version (1B) || SHA3-256(domain || scheme || key_or_script) (32B) ]
+address         = Bech32m("pq", address_payload)   # canonical lowercase round-trip enforced</pre>
+
+    <div class="callout">
+      <strong>BIP-143/341-Style Sighash v3 &amp; Anti-Downgrade Invariant:</strong> Every transaction sighash
+      (<code>PQCHAIN_TX_SIGHASH_V3</code>, signed under context <code>pqchain-tx-sig-v3</code>) commits to all input
+      outpoints and schemes, every spent UTXO's exact <code>(amount, scheme, recipient_hash)</code>, all outputs,
+      <code>lock_time</code>, and <code>input_index</code>. Consensus strictly enforces
+      <code>input.scheme == utxo.output.scheme</code>, eliminating fee-manipulation attacks on offline/hardware signers
+      and preventing cross-scheme downgrade or key-substitution attacks.
+    </div>
+
+    <h2>3. Protocol v4 Consensus &amp; Block Structure</h2>
+    <p>
+      Protocol v4 enforces 17 normative consensus rules (<code>C-01</code>–<code>C-17</code>) over a canonical
+      128-byte block header hashed with domain-separated <strong>BLAKE3-256</strong>
+      (<code>PQCHAIN_POW_HEADER_V4</code>):
+    </p>
+    <pre>header_bytes = version (u32 LE) || height (u64 LE) || prev_hash (32B) || merkle_root (32B)
+            || witness_root (32B) || timestamp (u64 LE) || compact_target (u32 LE) || nonce (u64 LE)</pre>
+    <ul>
+      <li><strong>256-Bit Compact Target (<code>nBits</code>) &amp; Cumulative Work:</strong> Valid headers satisfy
+        <code>U256(pow_hash) &lt;= U256::from_compact(compact_target)</code>. Difficulty retargeting clamps adjustment
+        ratios to <code>[1/4, 4]</code> per epoch within <code>[8, 64]</code> bit bounds, and fork choice selects the
+        chain with the highest cumulative <code>U256</code> work <code>&Sigma; floor(2^256 / (target + 1))</code>.</li>
+      <li><strong>Timestamp Hardening:</strong> Every block must strictly exceed the 11-block
+        <strong>Median-Time-Past (MTP-11)</strong> lower bound and stay within <strong>+2 hours</strong>
+        (<code>7,200 s</code>) of local node time.</li>
+      <li><strong>Coinbase Maturity:</strong> Newly mined coinbase outputs require <strong>100 confirmations</strong>
+        (<code>COINBASE_MATURITY = 100</code>) before they can be spent, preventing orphaned-reward cascades during
+        reorganizations.</li>
+      <li><strong>Weight, Size &amp; Fee-Rate Limits:</strong> Blocks are capped at <strong>4,000,000 weight units</strong>
+        (<code>4 &times; base + 1 &times; witness</code>), individual transactions at <strong>128 KiB</strong>, and relay
+        enforces a minimum weight-based fee rate (<code>1,000 quanta / 1,000 WU</code>) with an 8 MiB fee-rate-evicting
+        mempool.</li>
+    </ul>
+
+    <h2>4. Witness Separation, Pruning &amp; SPV Light Clients</h2>
+    <p>
+      Because post-quantum signatures range from 3.3 KB to 17.1 KB, PQChain splits every transaction into a non-witness
+      <code>txid</code> (<code>PQCHAIN_TXID_V2</code>, committed in <code>header.merkle_root</code>) and a
+      witness-inclusive <code>wtxid</code> (<code>PQCHAIN_WTXID_V2</code>, committed in
+      <code>header.witness_root</code>).
+    </p>
+    <ul>
+      <li><strong>Historical Witness Pruning:</strong> Deeply confirmed blocks strip <code>public_key</code>,
+        <code>signature</code>, <code>redeem_script</code>, and <code>script_witness</code> bytes while preserving
+        <code>txid</code>, <code>pruned_wtxid</code>, and UTXO integrity—achieving <strong>85%–97%</strong> historical
+        storage reduction.</li>
+      <li><strong>Strict Trust Boundary:</strong> Untrusted network peers can never inject pruned blocks into consensus
+        (Rule <code>C-17</code>); pruned blocks are accepted only when reloading a node's own previously validated local
+        database.</li>
+      <li><strong>Compact SHA3-256 SPV Proofs:</strong> Domain-separated Merkle inclusion proofs (<code>0x00</code> leaf,
+        <code>0x01</code> internal node) verify BLAKE3 PoW + transaction inclusion in <strong>~226–292 bytes</strong>,
+        even when served from witness-pruned blocks.</li>
+    </ul>
+
+    <h2>5. PQScript Deterministic Smart Contract VM</h2>
+    <p>
+      PQScript is a non-Turing-complete stack VM bounded by strict deterministic limits: <code>128</code> stack items,
+      <code>20,000 B</code> max stack/witness item size, <code>256</code> opcodes, <code>64 KiB</code> max canonical
+      script size, and an explicit per-opcode execution cost cap of <strong><code>10,000</code> cost units</strong>
+      (with signature verification weighted by cryptographic cost: ML-DSA-65 = <code>100</code>, SLH-DSA-128s =
+      <code>500</code>, SLH-DSA-128f = <code>1,500</code>). Protocol v4 enforces <strong>strict clean-stack</strong>
+      (final stack must equal <code>[[0x01]]</code>), minimal integer encoding, and <code>MINIMALIF</code> boolean
+      semantics.
+    </p>
+    <ul>
+      <li><strong>Cross-Family M-of-N Multisig (<code>OP_CHECKPQMULTISIG</code>):</strong> Combine ML-DSA-65 +
+        SLH-DSA-128f + SLH-DSA-128s keys in one vault with distinct signer-index enforcement so breaching one
+        cryptographic family cannot compromise custody.</li>
+      <li><strong>Height Timelocks (<code>OP_CHECKLOCKTIMEVERIFY</code>):</strong> Enforces
+        <code>tx.lock_time &gt;= unlock_height &amp;&amp; block_height &gt;= unlock_height</code> for vesting schedules,
+        cold-vault locks, and refund timeouts.</li>
+      <li><strong>SHA3-256 HTLCs:</strong> Atomic swaps and trustless cross-chain bridges using <code>OP_SHA3_256</code>
+        hashlocks paired with CLTV refund branches—with full client-side HTLC construction and claim signing supported
+        directly in the browser WASM wallet.</li>
+    </ul>
+
+    <h2>6. Authenticated P2P Networking, Storage &amp; Sync</h2>
+    <ul>
+      <li><strong>Authenticated ML-KEM-768 + ML-DSA-65 Transport:</strong> Every TCP peer session completes an ephemeral
+        <strong>NIST FIPS 203 ML-KEM-768</strong> key exchange (<code>0.151 ms</code>), derives directional 256-bit
+        <strong>ChaCha20-Poly1305</strong> AEAD keys, and performs mutual <strong>ML-DSA-65</strong> identity
+        authentication over the ML-KEM transcript hash (<code>PQCHAIN_P2P_HANDSHAKE_V1</code>). Nodes persist encrypted
+        identities (<code>pqnode-&lt;hex&gt;</code>) and support <code>--pin-peer</code> against active MITM attacks.</li>
+      <li><strong>Peer Discovery &amp; DoS Defense:</strong> Bounded <code>GetPeers</code>/<code>Peers</code> gossip
+        (max 32 per message, persisted 512-entry address book), seed-node bootstrapping, 8 MiB max wire frames,
+        per-peer sliding-window rate limits, and automated IP banning at misbehavior score <code>&ge; 100</code>.</li>
+      <li><strong>Headers-First IBD &amp; ACID Storage:</strong> Nodes persist chain state and O(log N) address/tx
+        indices in embedded pure-Rust <strong><code>redb</code></strong> (<code>chain.redb</code>, zero C dependencies)
+        and synchronize via headers-first <code>GetHeaders</code>/<code>Headers</code> (up to 500/msg) plus
+        block-locator <code>GetBlocksByHash</code>/<code>Blocks</code> delta fetches.</li>
+      <li><strong>Non-Custodial Wallets &amp; Institutional APIs:</strong> CLI wallets encrypt secret keys at rest with
+        <strong>Argon2id v19 + ChaCha20-Poly1305</strong>. The <strong>292 KB</strong> browser WASM wallet generates
+        standard <strong>BIP-39</strong> 12/24-word mnemonics and signs P2PQPKH + PQScript HTLC transactions entirely
+        client-side. Nodes expose <strong>Rosetta / Mesh v1.4.13</strong> (with historical balance lookup) and
+        SSRF-hardened, reorg-safe HMAC-SHA3-256 webhooks.</li>
+    </ul>
+
+    <h2>7. Measured Release Benchmarks</h2>
+    <table>
+      <thead>
+        <tr><th>Algorithm</th><th>PK / EK</th><th>Sig / CT</th><th>KeyGen</th><th>Sign / KEX</th><th>Verify</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>ML-DSA-65 (FIPS 204)</td><td>1,952 B</td><td>3,309 B</td><td>0.343 ms</td><td>0.759 ms</td><td>0.122 ms</td></tr>
+        <tr><td>SLH-DSA-SHAKE-128f (FIPS 205)</td><td>32 B</td><td>17,088 B</td><td>2.841 ms</td><td>67.094 ms</td><td>4.144 ms</td></tr>
+        <tr><td>SLH-DSA-SHAKE-128s (FIPS 205)</td><td>32 B</td><td>7,856 B</td><td>185.56 ms</td><td>1,482.10 ms</td><td>1.188 ms</td></tr>
+        <tr><td>ML-KEM-768 P2P KEX (FIPS 203)</td><td>1,184 B</td><td>1,088 B</td><td>—</td><td>0.151 ms</td><td>Forward-Secret + ML-DSA Auth</td></tr>
+        <tr><td>BLAKE3-256 PoW (Single Thread)</td><td colspan="2">32 B Digest</td><td colspan="3">5,606,575 H/s</td></tr>
+      </tbody>
+    </table>
+
+    <h2>8. Tokenomics &amp; Monetary Policy (PQC)</h2>
+    <table>
+      <thead>
+        <tr><th>Parameter</th><th>Specification</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Hard Supply Cap</td><td><strong>21,000,000 PQC</strong> (1 PQC = 100,000,000 quanta)</td></tr>
+        <tr><td>Initial Block Subsidy</td><td><strong>50 PQC</strong> per block, halving every <strong>210,000 blocks</strong> (~4 years at 10-min mainnet target)</td></tr>
+        <tr><td>Premine</td><td><strong>0% hidden premine</strong></td></tr>
+        <tr><td>Coinbase Maturity</td><td><strong>100 blocks</strong> before coinbase rewards become spendable</td></tr>
+        <tr><td>Optional Protocol Treasury</td><td>Genesis-committed 90% Miner / 10% on-chain PQScript 2-of-3 Multisig + CLTV Treasury during Epochs 0–1 (hard-capped at 25% in consensus, sunsets automatically at height 420,000; fees remain 100% miner-only), or 0% pure PoW.</td></tr>
+        <tr><td>Fee Market</td><td>SegWit-style 4x base / 1x witness discount (<code>4M WU</code> block limit, <code>1,000 quanta/kWU</code> min relay fee) so prunable SLH-DSA signatures remain affordable.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>9. Audit &amp; Mainnet Launch Path</h2>
+    <ol>
+      <li><strong>Public Multi-Region Testnet:</strong> Dockerized seed nodes with authenticated P2P, rate-limited faucet, live explorer, and 292 KB BIP-39/HTLC WASM browser wallet.</li>
+      <li><strong>Independent Security Audit:</strong> Formal third-party review of the frozen Protocol v4 specification (<code>docs/CONSENSUS-SPEC.md</code>), threat model (<code>docs/THREAT-MODEL.md</code>), FIPS 203/204/205 integration, PQScript VM, fuzz harnesses, and P2P DoS resistance.</li>
+      <li><strong>DEX Bridge Bootstrapping:</strong> 1:1 HTLC/multisig wrapped <code>wPQC</code> pools on Base/Ethereum/Solana DEXs for immediate price discovery and CoinGecko/CMC tracking.</li>
+      <li><strong>Native L1 Exchange &amp; Hardware Wallet Listings:</strong> Rosetta/Mesh v1.4.13 deposit/withdrawal APIs (with historical balance reconciliation) and BIP-143/341-style v3 sighash offline signing for Tier-2 and Tier-1 CEXs.</li>
+    </ol>
+  </article>
+
+  <script>
+    if (window.location.protocol === 'file:') {
+      document.getElementById('backLaunch').href = './index.html';
+      document.getElementById('openWallet').href = './wallet.html';
+      document.getElementById('openExplorer').href = 'http://127.0.0.1:8081/';
+    }
+  </script>
+</body>
+</html>

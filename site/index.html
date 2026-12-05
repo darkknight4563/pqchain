@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PQChain — Post-Quantum Crypto-Agile Blockchain</title>
+  <meta name="description" content="PQChain is a post-quantum Layer-1 UTXO blockchain built in pure Rust with NIST FIPS 204 ML-DSA-65, FIPS 205 SLH-DSA (SPHINCS+), FIPS 203 ML-KEM-768 P2P encryption, witness pruning, SPV proofs, and PQScript." />
+  <meta name="theme-color" content="#000000" />
+  <style>
+    :root {
+      --bg: #000;
+      --surface: #0a0a0f;
+      --surface-2: #111119;
+      --surface-3: #17171f;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-2: rgba(255, 255, 255, 0.14);
+      --text: #f5f5f7;
+      --muted: #8b8d98;
+      --dim: rgba(255, 255, 255, 0.52);
+      --g1: #7b61ff;
+      --g2: #22d3ee;
+      --g3: #5cf2b0;
+      --grad: linear-gradient(90deg, var(--g1), var(--g2) 55%, var(--g3));
+      --cyan: #22d3ee;
+      --purple: #7b61ff;
+      --emerald: #5cf2b0;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: var(--sans); line-height: 1.55; -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    ::selection { background: rgba(123, 97, 255, 0.45); }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .small { font-size: 13px; }
+    .container { max-width: 1240px; margin: 0 auto; padding: 0 28px; }
+
+    /* ---------- Nav ---------- */
+    nav {
+      position: sticky; top: 0; z-index: 60;
+      background: rgba(0, 0, 0, 0.72); backdrop-filter: saturate(160%) blur(16px);
+      border-bottom: 1px solid transparent; transition: border-color .2s;
+    }
+    nav.scrolled { border-bottom-color: var(--line); }
+    .nav-inner { max-width: 1240px; margin: 0 auto; padding: 14px 28px; display: flex; align-items: center; gap: 28px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.14em; font-size: 15px; }
+    .brand-mark { width: 26px; height: 22px; display: block; }
+    .nav-links { display: flex; gap: 22px; font-size: 14px; color: var(--muted); flex: 1; }
+    .nav-links a { transition: color .15s; }
+    .nav-links a:hover { color: #fff; }
+    .nav-cta { display: flex; gap: 10px; align-items: center; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
+      padding: 9px 18px; border-radius: 999px; font: 500 14px var(--sans);
+      border: 1px solid var(--line-2); background: transparent; color: #fff;
+      transition: background .15s, border-color .15s, transform .15s; white-space: nowrap;
+    }
+    .btn:hover { border-color: rgba(255,255,255,0.4); background: rgba(255,255,255,0.04); }
+    .btn:disabled { opacity: .5; cursor: wait; }
+    .btn-white { background: #fff; color: #000; border-color: #fff; }
+    .btn-white:hover { background: #e8e8ee; }
+    .btn-go { padding: 6px 6px 6px 18px; }
+    .btn-go .arrow {
+      width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+      background: #fff; color: #000; font-size: 14px; transition: transform .2s;
+    }
+    .btn-go:hover .arrow { transform: translateX(3px); }
+    .btn-sm { padding: 6px 14px; font-size: 13px; }
+
+    /* ---------- Hero ---------- */
+    .hero { position: relative; min-height: 760px; padding: 120px 0 80px; overflow: hidden; }
+    #heroCanvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+    .hero::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 180px; z-index: 1;
+      background: linear-gradient(transparent, var(--bg));
+    }
+    .hero .container { position: relative; z-index: 2; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 9px; font: 12px var(--mono);
+      color: var(--dim); letter-spacing: 0.04em; margin-bottom: 28px;
+      padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(0,0,0,0.4);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--g3); box-shadow: 0 0 10px var(--g3); display: inline-block; flex: none; }
+    .dot.offline { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+    h1 {
+      font-size: clamp(46px, 6.6vw, 92px); font-weight: 500; line-height: 0.98;
+      letter-spacing: -0.045em; margin: 0 0 28px; max-width: 900px;
+    }
+    .hero-sub { font-size: 17px; color: var(--dim); max-width: 470px; margin: 0 0 36px; line-height: 1.55; }
+    .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 56px; }
+    .announce {
+      display: flex; gap: 16px; align-items: stretch; max-width: 470px; padding: 10px;
+      border-radius: 12px; background: rgba(20, 20, 28, 0.72); border: 1px solid var(--line-2);
+      backdrop-filter: blur(10px); transition: border-color .2s;
+    }
+    .announce:hover { border-color: rgba(255,255,255,0.3); }
+    .announce-art {
+      width: 132px; flex: none; border-radius: 8px; position: relative; overflow: hidden;
+      background: radial-gradient(circle at 20% 110%, var(--g3), transparent 55%),
+                  radial-gradient(circle at 90% 0%, var(--g2), transparent 50%),
+                  linear-gradient(135deg, #2a1a6e, var(--g1));
+      display: grid; place-items: center; font: 700 30px var(--sans); letter-spacing: -0.04em;
+    }
+    .announce-body { font-size: 13px; color: var(--dim); padding: 4px 6px 4px 0; }
+    .announce-body strong { color: #fff; display: block; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+    .announce-body .pill { display: inline-block; margin-top: 10px; background: #fff; color: #000; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
+
+    /* ---------- Standards marquee ---------- */
+    .marquee { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); overflow: hidden; padding: 26px 0; position: relative; }
+    .marquee::before, .marquee::after { content: ""; position: absolute; top: 0; bottom: 0; width: 140px; z-index: 2; }
+    .marquee::before { left: 0; background: linear-gradient(90deg, var(--bg), transparent); }
+    .marquee::after { right: 0; background: linear-gradient(-90deg, var(--bg), transparent); }
+    .marquee-track { display: flex; gap: 64px; width: max-content; animation: marquee 38s linear infinite; }
+    .marquee-item { display: flex; align-items: center; gap: 10px; font: 600 15px var(--sans); color: rgba(255,255,255,0.78); white-space: nowrap; letter-spacing: -0.01em; }
+    .marquee-item small { font: 11px var(--mono); color: var(--muted); letter-spacing: 0.06em; }
+    .marquee-item svg { opacity: .85; }
+    @keyframes marquee { to { transform: translateX(-50%); } }
+
+    /* ---------- Sections ---------- */
+    section { padding: 120px 0; position: relative; }
+    h2 {
+      font-size: clamp(34px, 4.4vw, 58px); font-weight: 500; line-height: 1.04;
+      letter-spacing: -0.04em; margin: 0;
+    }
+    h2 .soft { color: rgba(255,255,255,0.5); }
+    .sec-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 28px; margin-bottom: 56px; flex-wrap: wrap; }
+    .sec-lede { color: var(--dim); max-width: 440px; font-size: 15px; margin: 0; }
+    .sec-lede.bar { border-left: 1px solid var(--line-2); padding-left: 22px; }
+
+    /* ---------- Live network ---------- */
+    .net-top { display: grid; grid-template-columns: 1.25fr 1fr; gap: 48px; align-items: start; }
+    .big-stats { border-left: 1px solid var(--line-2); padding-left: 34px; display: grid; gap: 34px; }
+    .big-stat .lbl { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); margin-bottom: 4px; }
+    .big-stat .val { font-size: clamp(30px, 3.4vw, 44px); font-weight: 500; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .big-stat .sub { font: 12px var(--mono); color: var(--muted); margin-top: 4px; word-break: break-all; }
+    .streak-band { height: 300px; margin: 40px 0 10px; position: relative; }
+    #streakCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .stat-row .cell { padding: 0 26px; border-left: 1px solid var(--line); }
+    .stat-row .cell:first-child { padding-left: 0; border-left: 0; }
+    .stat-row .v { font-size: clamp(26px, 2.6vw, 36px); font-weight: 500; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .stat-row .l { font-size: 13px; color: #fff; margin-top: 6px; }
+    .stat-row .s { font: 11.5px var(--mono); color: var(--muted); margin-top: 3px; word-break: break-all; }
+    .sources {
+      margin-top: 40px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      font: 12px var(--mono); color: var(--muted);
+    }
+    input[type="text"], select {
+      background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text);
+      padding: 7px 12px; border-radius: 999px; font: 12px var(--mono); outline: none;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--g2); }
+    select { border-radius: 10px; padding: 9px 12px; }
+
+    /* ---------- Feed ---------- */
+    .feed { display: grid; grid-template-columns: 220px 1fr; border-top: 1px solid var(--line); }
+    .feed-side { border-right: 1px solid var(--line); padding: 22px 22px 22px 0; }
+    .feed-side h4 { font-weight: 500; font-size: 15px; margin: 4px 0 18px; letter-spacing: -0.01em; }
+    .feed-cat {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+      background: transparent; border: 0; color: var(--muted); padding: 10px 12px; border-radius: 8px;
+      font: 14px var(--sans); cursor: pointer; text-align: left; transition: background .15s, color .15s;
+    }
+    .feed-cat:hover { color: #fff; }
+    .feed-cat.active { background: #fff; color: #000; }
+    .feed-cat .n { font: 11px var(--mono); opacity: .7; }
+    .feed-list { list-style: none; margin: 0; padding: 0; }
+    .feed-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; font: 11px var(--mono); letter-spacing: .08em; color: var(--muted); border-bottom: 1px solid var(--line); }
+    .feed-row {
+      display: grid; grid-template-columns: 34px 1fr auto 120px; gap: 16px; align-items: center;
+      padding: 15px 18px; border-bottom: 1px solid var(--line); font-size: 14px; transition: background .15s;
+      animation: rowIn .4s ease both;
+    }
+    .feed-row:hover { background: rgba(255,255,255,0.025); }
+    .feed-row .idx { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-2); display: grid; place-items: center; font: 11px var(--mono); color: var(--muted); }
+    .feed-row .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .feed-row .ago { font: 11px var(--mono); color: var(--muted); }
+    .feed-row .tag { justify-self: end; font: 10.5px var(--mono); letter-spacing: .08em; display: flex; align-items: center; gap: 7px; color: rgba(255,255,255,0.75); }
+    .feed-row .tag i { width: 6px; height: 6px; border-radius: 2px; display: inline-block; }
+    @keyframes rowIn { from { opacity: 0; transform: translateY(6px); } }
+
+    /* ---------- Lab ---------- */
+    .lab { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+    .tabs { display: flex; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    .tab-btn {
+      background: transparent; border: 0; color: var(--muted); padding: 10px 18px; border-radius: 999px;
+      font: 500 14px var(--sans); cursor: pointer; white-space: nowrap; transition: background .15s, color .15s;
+    }
+    .tab-btn:hover { color: #fff; }
+    .tab-btn.active { background: #fff; color: #000; }
+    .tab-panel { display: none; padding: 30px; }
+    .tab-panel.active { display: block; animation: rowIn .35s ease both; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .card { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+    .card.inner { background: var(--surface-2); }
+    .card h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .scenario-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .scen-btn {
+      padding: 8px 15px; border-radius: 999px; font: 500 13px var(--sans); cursor: pointer;
+      border: 1px solid var(--line-2); background: transparent; color: var(--muted); transition: all .15s;
+    }
+    .scen-btn:hover { color: #fff; }
+    .scen-btn.active { border-color: transparent; background: var(--grad); color: #000; }
+    .status-badge { display: inline-block; padding: 3px 9px; border-radius: 6px; font: 600 10.5px var(--mono); letter-spacing: .04em; }
+    .status-safe { background: rgba(92, 242, 176, 0.12); color: var(--g3); border: 1px solid rgba(92, 242, 176, 0.3); }
+    .status-warn { background: rgba(251, 191, 36, 0.12); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.3); }
+    .status-broken { background: rgba(248, 113, 113, 0.12); color: var(--red); border: 1px solid rgba(248, 113, 113, 0.3); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 13px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+    .bar-track { height: 10px; border-radius: 999px; background: var(--surface-3); overflow: hidden; margin: 8px 0 16px; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+    .slider-row { margin-bottom: 16px; }
+    .slider-row label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; color: var(--dim); }
+    .slider-row label strong { color: #fff; font-weight: 500; }
+    input[type="range"] { width: 100%; accent-color: var(--g2); }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .stat-box { background: var(--surface-3); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .stat-label { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+    .stat-val { font-size: 22px; font-weight: 500; letter-spacing: -0.03em; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .stat-sub { font: 11px var(--mono); color: var(--muted); margin-top: 3px; }
+
+    /* ---------- Pillars ---------- */
+    .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: linear-gradient(180deg, var(--surface), #050508); }
+    .metric { padding: 28px 26px; min-height: 300px; display: flex; flex-direction: column; border-left: 1px solid var(--line); position: relative; overflow: hidden; }
+    .metric:first-child { border-left: 0; }
+    .metric::before {
+      content: ""; position: absolute; inset: auto -40% -60% -40%; height: 70%;
+      background: radial-gradient(closest-side, var(--glow, rgba(123,97,255,0.22)), transparent); opacity: 0; transition: opacity .35s;
+    }
+    .metric:hover::before { opacity: 1; }
+    .metric .logo { font: 600 13px var(--mono); letter-spacing: .06em; color: rgba(255,255,255,0.85); display: flex; align-items: center; gap: 8px; }
+    .metric .logo span { font-size: 10px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 5px; }
+    .metric .v { margin-top: auto; font-size: clamp(32px, 3.2vw, 44px); font-weight: 500; letter-spacing: -0.04em; position: relative; }
+    .metric .c { font-size: 13px; color: var(--dim); position: relative; }
+    .pillars { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    .pillar { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 28px; transition: border-color .2s; }
+    .pillar:hover { border-color: var(--line-2); }
+    .pillar .k { font: 11px var(--mono); color: var(--g2); letter-spacing: .08em; }
+    .pillar h3 { font-size: 21px; font-weight: 500; letter-spacing: -0.025em; margin: 8px 0 10px; }
+    .pillar p { color: var(--dim); font-size: 14px; margin: 0; }
+    .pillar strong { color: #fff; font-weight: 500; }
+    pre {
+      background: #050508; border: 1px solid var(--line); border-radius: 10px; padding: 16px;
+      overflow-x: auto; font: 12px/1.6 var(--mono); color: #b9e9f5; margin: 18px 0 0;
+    }
+
+    /* ---------- Tokenomics ---------- */
+    .num-row { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+    .num-row > div { padding: 32px 26px; border-left: 1px solid var(--line); }
+    .num-row > div:first-child { border-left: 0; padding-left: 0; }
+    .num-row .v { font-size: clamp(30px, 3.4vw, 48px); font-weight: 500; letter-spacing: -0.04em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .num-row .l { font-size: 13px; color: var(--dim); }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+
+    /* ---------- Roadmap carousel ---------- */
+    .carousel-nav { display: flex; gap: 8px; }
+    .circ { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-2); background: transparent; color: #fff; cursor: pointer; font-size: 16px; transition: background .15s; }
+    .circ:hover { background: rgba(255,255,255,0.08); }
+    .rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(340px, 1fr); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; scrollbar-width: none; }
+    .rail::-webkit-scrollbar { display: none; }
+    .phase { scroll-snap-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; }
+    .phase-art { height: 190px; position: relative; display: grid; place-items: center; overflow: hidden; }
+    .phase-art b { font-size: 76px; font-weight: 600; letter-spacing: -0.06em; color: rgba(255,255,255,0.92); position: relative; }
+    .phase-body { padding: 24px; flex: 1; display: flex; flex-direction: column; }
+    .phase-body h3 { margin: 12px 0 8px; font-size: 21px; font-weight: 500; letter-spacing: -0.025em; }
+    .phase-body p { color: var(--dim); font-size: 14px; margin: 0; }
+
+    /* ---------- Build ---------- */
+    .build-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .build-card {
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 26px;
+      min-height: 190px; display: flex; flex-direction: column; transition: border-color .2s, transform .2s, background .2s;
+    }
+    .build-card:hover { border-color: var(--line-2); background: var(--surface-3); transform: translateY(-2px); }
+    .build-card svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 1.6; margin-bottom: auto; }
+    .build-card h3 { margin: 28px 0 6px; font-size: 16px; font-weight: 500; }
+    .build-card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+    .build-wrap { position: relative; }
+    .build-wrap::before {
+      content: ""; position: absolute; left: 10%; right: 10%; bottom: -80px; height: 260px; z-index: -1;
+      background: radial-gradient(closest-side, rgba(123, 97, 255, 0.35), transparent); filter: blur(20px);
+    }
+
+    /* ---------- Footer ---------- */
+    footer { border-top: 1px solid var(--line); padding: 70px 0 0; overflow: hidden; }
+    .foot-cols { display: grid; grid-template-columns: 1.4fr repeat(4, 1fr); gap: 30px; }
+    .foot-cols h5 { margin: 0 0 16px; font: 500 11px var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+    .foot-cols a { display: block; font-size: 14px; color: rgba(255,255,255,0.8); margin-bottom: 10px; transition: color .15s; }
+    .foot-cols a:hover { color: #fff; }
+    .foot-cols p { color: var(--muted); font-size: 13px; max-width: 260px; }
+    .foot-legal { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+    .wordmark {
+      font-size: 23vw; font-weight: 700; letter-spacing: -0.06em; line-height: 0.78; text-align: center;
+      color: transparent; -webkit-text-stroke: 1px rgba(255,255,255,0.14); margin: 40px 0 -2vw; user-select: none; white-space: nowrap;
+      background: linear-gradient(180deg, rgba(123,97,255,0.18), transparent 70%); -webkit-background-clip: text; background-clip: text;
+    }
+
+    /* ---------- Reveal ---------- */
+    .reveal { opacity: 0; transform: translateY(18px); transition: opacity .8s ease, transform .8s ease; }
+    .reveal.in { opacity: 1; transform: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { opacity: 1; transform: none; transition: none; }
+      .marquee-track { animation: none; }
+      html { scroll-behavior: auto; }
+    }
+
+    /* ---------- Responsive ---------- */
+    @media (max-width: 1000px) {
+      .nav-links { display: none; }
+      .net-top, .grid-2, .pillars { grid-template-columns: 1fr; }
+      .big-stats { border-left: 0; padding-left: 0; grid-template-columns: 1fr 1fr; }
+      .stat-row, .metric-grid, .num-row { grid-template-columns: 1fr 1fr; }
+      .stat-row .cell:nth-child(3) { border-left: 0; padding-left: 0; }
+      .stat-row .cell { padding-bottom: 24px; }
+      .metric:nth-child(3) { border-left: 0; }
+      .metric { border-top: 1px solid var(--line); min-height: 220px; }
+      .metric:nth-child(-n+2) { border-top: 0; }
+      .num-row > div:nth-child(3) { border-left: 0; padding-left: 0; }
+      .feed { grid-template-columns: 1fr; }
+      .feed-side { border-right: 0; display: flex; flex-wrap: wrap; gap: 6px; padding: 16px 0; }
+      .feed-side h4 { width: 100%; margin-bottom: 6px; }
+      .feed-cat { width: auto; }
+      .grid-3, .build-grid { grid-template-columns: 1fr 1fr; }
+      .foot-cols { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 640px) {
+      .container, .nav-inner { padding-left: 18px; padding-right: 18px; }
+      .nav-cta .btn:not(.btn-white) { display: none; }
+      section { padding: 84px 0; }
+      .hero { padding-top: 80px; min-height: 0; }
+      .feed-row { grid-template-columns: 28px 1fr; }
+      .feed-row .ago, .feed-row .tag { display: none; }
+      .grid-3, .build-grid, .metric-grid, .stat-row, .num-row, .big-stats { grid-template-columns: 1fr; }
+      .metric, .stat-row .cell, .num-row > div { border-left: 0 !important; padding-left: 0; }
+      .metric { padding-left: 22px; }
+      .tab-panel { padding: 18px; }
+      .announce-art { width: 90px; }
+      #heroCanvas { opacity: .35; }
+    }
+  </style>
+</head>
+<body>
+  <nav id="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="PQChain home">
+        <svg class="brand-mark" viewBox="0 0 26 22" aria-hidden="true">
+          <defs><linearGradient id="bm" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="26" y2="22"><stop offset="0" stop-color="#7b61ff"/><stop offset=".55" stop-color="#22d3ee"/><stop offset="1" stop-color="#5cf2b0"/></linearGradient></defs>
+          <path d="M2 2h14l8 9-8 9H2l8-9z" fill="none" stroke="url(#bm)" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M10 11h8" stroke="url(#bm)" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+        <span>PQCHAIN</span>
+      </a>
+      <div class="nav-links">
+        <a href="#telemetry">Network</a>
+        <a href="#feed">Activity</a>
+        <a href="#demo">Quantum Lab</a>
+        <a href="#architecture">Technology</a>
+        <a href="#tokenomics">Tokenomics</a>
+        <a href="#roadmap">Roadmap</a>
+      </div>
+      <div class="nav-cta">
+        <a class="btn btn-sm" id="navWallet" href="/wallet">Wallet</a>
+        <a class="btn btn-sm" id="navWhitepaper" href="/whitepaper">Whitepaper</a>
+        <a class="btn btn-sm btn-white" id="navExplorer" href="/">Block Explorer &rarr;</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="top">
+    <!-- ================= HERO ================= -->
+    <section class="hero">
+      <canvas id="heroCanvas" aria-hidden="true"></canvas>
+      <div class="container">
+        <div class="eyebrow">
+          <span id="heroDot" class="dot"></span>
+          <span id="heroStatusText">PQChain Protocol v4 · NIST FIPS 203 / 204 / 205 · Pure Safe Rust</span>
+        </div>
+        <h1>The ledger built<br />for the quantum era.</h1>
+        <p class="hero-sub">
+          PQChain is a proof-of-work UTXO blockchain secured end to end by NIST's final post-quantum
+          standards: lattice and hash-based signatures, quantum-safe encrypted networking and a
+          programmable vault VM, written in pure safe Rust.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-go" href="#build">Get started <span class="arrow">&rarr;</span></a>
+          <a class="btn" href="#demo">Run the quantum attack demo</a>
+          <a class="btn" id="heroWhitepaper" href="/whitepaper">Whitepaper</a>
+        </div>
+        <a class="announce" id="heroExplorer" href="/">
+          <span class="announce-art">v3</span>
+          <span class="announce-body">
+            <strong>Protocol v4 is live on testnet</strong>
+            Witness pruning, PQScript vaults, Rosetta exchange API and a non-custodial WASM wallet. Open the live block explorer.
+            <span class="pill">Explore the chain</span>
+          </span>
+        </a>
+      </div>
+    </section>
+
+    <!-- ================= STANDARDS MARQUEE ================= -->
+    <div class="marquee" aria-label="Standards PQChain implements">
+      <div class="marquee-track" id="marqueeTrack"></div>
+    </div>
+
+    <!-- ================= LIVE NETWORK ================= -->
+    <section id="telemetry">
+      <div class="container">
+        <div class="net-top reveal">
+          <div>
+            <h2>Verifiable in real time.<br /><span class="soft">Straight from the node.</span></h2>
+            <p class="sec-lede" style="margin-top:26px;">
+              Every figure on this panel is read live from a running PQChain node's <span class="mono">/api/status</span>.
+              No aggregators and no estimates. Point it at any node you like.
+            </p>
+          </div>
+          <div class="big-stats">
+            <div class="big-stat">
+              <div class="lbl"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="9" width="3" height="5.5"/><rect x="6.5" y="5" width="3" height="9.5"/><rect x="11.5" y="1.5" width="3" height="13"/></svg><span id="liveHeightLabel">Chain height</span></div>
+              <div class="val" id="liveHeight">—</div>
+              <div class="sub" id="liveTip">Tip: connect a live node</div>
+            </div>
+            <div class="big-stat">
+              <div class="lbl"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 4v4l2.5 2"/></svg><span id="liveTxLabel">Transactions to date</span></div>
+              <div class="val" id="liveTxCount">—</div>
+              <div class="sub" id="liveTxSub">Confirmed on-chain</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="streak-band" aria-hidden="true"><canvas id="streakCanvas"></canvas></div>
+
+        <div class="stat-row reveal">
+          <div class="cell">
+            <div class="v" id="liveSupply">—</div>
+            <div class="l">Circulating supply</div>
+            <div class="s" id="liveUtxos">Max Cap: 21,000,000 PQC</div>
+          </div>
+          <div class="cell">
+            <div class="v" id="livePeers">—</div>
+            <div class="l">ML-KEM-768 mesh peers</div>
+            <div class="s" id="liveDiff">ChaCha20-Poly1305 AEAD</div>
+          </div>
+          <div class="cell">
+            <div class="v" id="livePruned">—</div>
+            <div class="l">Witness bytes pruned</div>
+            <div class="s" id="livePrunedSub">85%–97% historical reduction</div>
+          </div>
+          <div class="cell">
+            <div class="v" id="liveDiffBits">—</div>
+            <div class="l">Next PoW difficulty</div>
+            <div class="s" id="liveDiffSub">Equivalent bits of the 256-bit nBits target</div>
+          </div>
+        </div>
+
+        <div class="sources">
+          <span class="dot offline" id="srcDot"></span>
+          <span>Source</span>
+          <input id="rpcBaseInput" type="text" value="" placeholder="http://127.0.0.1:8081" style="width:220px;" aria-label="Node RPC URL" />
+          <button class="btn btn-sm" onclick="connectRpc()">Connect node</button>
+          <span id="nodeConnLabel">Checking local node...</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ACTIVITY FEED ================= -->
+    <section id="feed" style="padding-top:40px;">
+      <div class="container">
+        <div class="sec-head reveal">
+          <h2>What's happening<br /><span class="soft">on-chain right now.</span></h2>
+          <a class="btn btn-sm" href="/" id="feedExplorer">View all</a>
+        </div>
+        <div class="feed reveal">
+          <div class="feed-side" id="feedSide">
+            <h4>Explore<br />categories</h4>
+          </div>
+          <div>
+            <div class="feed-head"><span class="dot offline" id="feedDot"></span><span id="feedTitle">PROTOCOL LOG</span></div>
+            <ul class="feed-list" id="feedList"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= QUANTUM LAB ================= -->
+    <section id="demo">
+      <div class="container">
+        <div class="sec-head reveal">
+          <h2>Put it under<br /><span class="soft">quantum attack.</span></h2>
+          <p class="sec-lede bar">
+            Simulate Shor's algorithm and a lattice break, size pruned blocks and SPV proofs, model the
+            21M supply curve, and benchmark the real Rust cryptography on a connected node.
+          </p>
+        </div>
+
+        <div class="lab reveal">
+          <div class="tabs" role="tablist">
+            <button class="tab-btn active" onclick="openTab(event, 'tabAttack')">Quantum attack simulator</button>
+            <button class="tab-btn" onclick="openTab(event, 'tabPruning')">Pruning &amp; SPV calculator</button>
+            <button class="tab-btn" onclick="openTab(event, 'tabEmission')">Halving curve</button>
+            <button class="tab-btn" onclick="openTab(event, 'tabBench')">Live Rust benchmarks</button>
+          </div>
+
+          <!-- TAB 1 -->
+          <div id="tabAttack" class="tab-panel active">
+            <div class="scenario-btns">
+              <button class="scen-btn active" onclick="setScenario('normal', this)">Baseline (classical world)</button>
+              <button class="scen-btn" onclick="setScenario('shor', this)">Shor's algorithm CRQC attack</button>
+              <button class="scen-btn" onclick="setScenario('hndl', this)">Harvest-now-decrypt-later P2P tap</button>
+              <button class="scen-btn" onclick="setScenario('lattice', this)">Hypothetical lattice breakthrough</button>
+            </div>
+            <div id="scenarioSummary" class="card inner" style="margin-bottom:18px;"></div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr><th>Blockchain architecture</th><th>Transaction auth</th><th>P2P transport</th><th>Outcome under selected threat</th></tr>
+                </thead>
+                <tbody id="scenarioTable"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 2 -->
+          <div id="tabPruning" class="tab-panel">
+            <div class="grid-2">
+              <div class="card inner">
+                <h3>Configure block mix</h3>
+                <div class="slider-row">
+                  <label><span>Transactions in block</span><strong class="mono" id="lblTxCount">40 txs</strong></label>
+                  <input id="slTxCount" type="range" min="1" max="200" value="40" oninput="updatePruningCalc()" />
+                </div>
+                <div class="slider-row">
+                  <label><span>SLH-DSA-128f share (17.1 KB hash-fast)</span><strong class="mono" id="lblSlhF">20%</strong></label>
+                  <input id="slSlhF" type="range" min="0" max="100" value="20" oninput="updatePruningCalc()" />
+                </div>
+                <div class="slider-row">
+                  <label><span>SLH-DSA-128s share (7.9 KB hash-vault)</span><strong class="mono" id="lblSlhS">15%</strong></label>
+                  <input id="slSlhS" type="range" min="0" max="100" value="15" oninput="updatePruningCalc()" />
+                </div>
+                <div class="small muted">Remaining share defaults to <strong style="color:#fff;">ML-DSA-65</strong> (3.3 KB lattice, <span id="lblMlDsa" class="mono">65%</span>).</div>
+              </div>
+              <div class="card inner">
+                <h3>Computed storage &amp; light-client proof</h3>
+                <div class="small muted">Full unpruned block size: <strong class="mono" style="color:#fff;" id="outFullSize">—</strong></div>
+                <div class="bar-track"><div class="bar-fill" style="width:100%; background:linear-gradient(90deg, var(--amber), var(--g1));"></div></div>
+                <div class="small muted">After PQChain historical witness pruning: <strong class="mono" style="color:var(--g3);" id="outPrunedSize">—</strong></div>
+                <div class="bar-track"><div id="barPruned" class="bar-fill" style="width:8%; background:var(--g3);"></div></div>
+                <div class="stats-grid" style="margin-top:6px;">
+                  <div class="stat-box">
+                    <div class="stat-label">Storage saved</div>
+                    <div class="stat-val" style="color:var(--g3);" id="outSavingsPct">—</div>
+                    <div class="stat-sub">Merkle &amp; UTXO intact</div>
+                  </div>
+                  <div class="stat-box">
+                    <div class="stat-label">SPV proof size</div>
+                    <div class="stat-val" style="color:var(--g2);" id="outSpvSize">—</div>
+                    <div class="stat-sub" id="outSpvHops">SHA3-256 hops</div>
+                  </div>
+                  <div class="stat-box">
+                    <div class="stat-label">1-core verify</div>
+                    <div class="stat-val" id="outVerifyMs">—</div>
+                    <div class="stat-sub">Real Rust release speeds</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3 -->
+          <div id="tabEmission" class="tab-panel">
+            <div class="grid-2">
+              <div class="card inner">
+                <h3>21,000,000 PQC supply curve (4-year halvings)</h3>
+                <svg id="emissionSvg" viewBox="0 0 500 220" style="width:100%; height:auto; display:block; margin-top:8px;"></svg>
+                <div class="slider-row" style="margin-top:14px;">
+                  <label><span>Inspect year post-genesis</span><strong class="mono" id="lblYear">Year 4 (Block 210,000)</strong></label>
+                  <input id="slYear" type="range" min="0" max="24" step="1" value="4" oninput="updateEmission()" />
+                </div>
+                <div class="slider-row">
+                  <label><span>Governance model</span></label>
+                  <select id="govModel" onchange="updateEmission()" style="width:100%;">
+                    <option value="treasury">90% Miner / 10% Timelocked Multisig Dev Treasury (Epochs 0–1 only)</option>
+                    <option value="pure">100% Pure Fair-Launch PoW (0% Protocol Treasury)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="card inner">
+                <h3>Projected monetary metrics</h3>
+                <div class="stats-grid">
+                  <div class="stat-box"><div class="stat-label">Circulating supply</div><div class="stat-val" id="emSupply">—</div><div class="stat-sub" id="emPct">—</div></div>
+                  <div class="stat-box"><div class="stat-label">Block reward</div><div class="stat-val" id="emReward">—</div><div class="stat-sub" id="emEpoch">—</div></div>
+                  <div class="stat-box"><div class="stat-label">Annual inflation</div><div class="stat-val" id="emInflation">—</div><div class="stat-sub">Asymptotically &rarr; 0%</div></div>
+                  <div class="stat-box"><div class="stat-label">Multisig treasury</div><div class="stat-val" style="color:var(--g2);" id="emTreasury">—</div><div class="stat-sub" id="emTreasuryNote">2-of-3 PQScript + CLTV</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4 -->
+          <div id="tabBench" class="tab-panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+              <div class="small muted" id="benchSourceLabel">Showing verified release-build benchmarks from PQChain v3 (pure safe Rust, single CPU thread).</div>
+              <button class="btn btn-white btn-sm" id="liveBenchBtn" onclick="runLiveBench()">Run live benchmark on connected node</button>
+            </div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr><th>Post-quantum algorithm</th><th>Hardness family</th><th>Public key</th><th>Signature / CT</th><th>KeyGen</th><th>Sign / KEX</th><th>Verify</th></tr>
+                </thead>
+                <tbody id="benchTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TECHNOLOGY ================= -->
+    <section id="architecture">
+      <div class="container">
+        <div class="sec-head reveal">
+          <h2>Post-quantum at every layer,<br /><span class="soft">not bolted on.</span></h2>
+          <a class="btn btn-sm" href="/whitepaper">Read the spec</a>
+        </div>
+
+        <div class="metric-grid reveal">
+          <div class="metric" style="--glow: rgba(123,97,255,0.3);">
+            <div class="logo">ML-DSA-65 <span>FIPS 204</span></div>
+            <div class="v">0.122 ms</div>
+            <div class="c">Lattice signature verify, single thread</div>
+          </div>
+          <div class="metric" style="--glow: rgba(34,211,238,0.28);">
+            <div class="logo">SLH-DSA <span>FIPS 205</span></div>
+            <div class="v">32 B</div>
+            <div class="c">Hash-based public key, zero lattice assumptions</div>
+          </div>
+          <div class="metric" style="--glow: rgba(92,242,176,0.25);">
+            <div class="logo">ML-KEM-768 <span>FIPS 203</span></div>
+            <div class="v">0.151 ms</div>
+            <div class="c">Full encrypted P2P key exchange</div>
+          </div>
+          <div class="metric" style="--glow: rgba(123,97,255,0.3);">
+            <div class="logo">SHA3-256 SPV <span>FIPS 202</span></div>
+            <div class="v">~250 B</div>
+            <div class="c">Light-client inclusion proof, even on pruned blocks</div>
+          </div>
+        </div>
+
+        <div class="pillars">
+          <div class="pillar reveal">
+            <div class="k">01 · CRYPTO-AGILITY</div>
+            <h3>Versioned signatures, <span class="mono" style="font-size:16px;">0x01 · 0x02 · 0x03</span></h3>
+            <p>
+              Every Bech32m <span class="mono">pq1...</span> address embeds a 1-byte algorithm version and a full 32-byte
+              SHA3-256 commitment. Funds move freely between fast <strong>ML-DSA-65</strong> lattice wallets and
+              <strong>SLH-DSA-128f / 128s</strong> hash-based wallets, while consensus blocks cross-scheme downgrade attacks.
+            </p>
+            <pre>v0x01  ml-dsa-65     FIPS 204  Lattice    1,952 B pk |  3,309 B sig
+v0x02  slh-dsa-128f  FIPS 205  Hash-Fast     32 B pk | 17,088 B sig
+v0x03  slh-dsa-128s  FIPS 205  Hash-Vault    32 B pk |  7,856 B sig
+v0x04  pq-script     P2PQSH    Contract VM   32 B hash + Witness</pre>
+          </div>
+          <div class="pillar reveal">
+            <div class="k">02 · ENCRYPTED MESH</div>
+            <h3>ML-KEM-768 on every connection</h3>
+            <p>
+              Every TCP connection runs an ephemeral <strong>NIST FIPS 203 ML-KEM-768</strong> key exchange and derives
+              directional <strong>ChaCha20-Poly1305</strong> keys, so traffic recorded today can't be decrypted later
+              by a quantum adversary.
+            </p>
+            <pre>Responder ── ML-KEM-768 EncapsKey (1,184 B) ──▶ Initiator
+Initiator ── ML-KEM-768 CipherText (1,088 B) ─▶ Responder
+Both      ── SHA3-256 Directional Keys ───────▶ ChaCha20-Poly1305</pre>
+          </div>
+          <div class="pillar reveal">
+            <div class="k">03 · WITNESS PRUNING</div>
+            <h3>Big signatures, small history</h3>
+            <p>
+              A SegWit-style <span class="mono">txid</span> / <span class="mono">wtxid</span> split lets nodes prune
+              3.3–17 KB PQ witnesses after deep confirmation, saving <strong>85–97%</strong> of disk space, while
+              light clients still verify inclusion in about <strong>250 bytes</strong>.
+            </p>
+            <pre>header.merkle_root  = SHA3_Merkle(txid[])   // immutable forever
+header.witness_root = SHA3_Merkle(wtxid[])  // commits all PQ sigs
+SPV Proof           = Header (128B) + txid (32B) + log2(N)*33B</pre>
+          </div>
+          <div class="pillar reveal">
+            <div class="k">04 · PQSCRIPT VM</div>
+            <h3>Programmable quantum-safe vaults</h3>
+            <p>
+              A deterministic, DoS-bounded stack VM with <strong>cross-family 2-of-3 multisig</strong>
+              (ML-DSA + SLH-DSA), height timelocks and <strong>SHA3-256 HTLCs</strong> for trustless atomic swaps.
+            </p>
+            <pre>OP_IF
+  OP_SHA3_256  OP_PUSHBYTES(&lt;secret_hash&gt;)  OP_EQUALVERIFY
+  OP_PUSHBYTES(&lt;bob_slh_dsa_pk&gt;)  OP_CHECKPQSIG(slh-dsa-128f)
+OP_ELSE
+  OP_PUSHINT(&lt;refund_height&gt;)  OP_CHECKLOCKTIMEVERIFY
+  OP_PUSHBYTES(&lt;alice_ml_dsa_pk&gt;)  OP_CHECKPQSIG(ml-dsa-65)
+OP_ENDIF</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TOKENOMICS ================= -->
+    <section id="tokenomics">
+      <div class="container">
+        <div class="sec-head reveal">
+          <h2>Scarce by design.<br /><span class="soft">Fair by default.</span></h2>
+          <p class="sec-lede bar">
+            Hard-capped supply, predictable halvings, a witness-discounted fee market, and an optional on-chain
+            timelocked treasury that sunsets automatically.
+          </p>
+        </div>
+        <div class="num-row reveal">
+          <div><div class="v">21M</div><div class="l">PQC hard supply cap</div></div>
+          <div><div class="v">50</div><div class="l">PQC initial block subsidy</div></div>
+          <div><div class="v">210,000</div><div class="l">Blocks per halving epoch</div></div>
+          <div><div class="v">100%</div><div class="l">Transaction fees to miners</div></div>
+        </div>
+        <div class="grid-3">
+          <div class="card reveal">
+            <h3>8-decimal precision</h3>
+            <p class="muted small" style="margin:0;">1 PQC = 100,000,000 quanta. The subsidy halves every 210,000 blocks, approaching the 21M cap asymptotically.</p>
+          </div>
+          <div class="card reveal">
+            <h3>Witness-discounted fees</h3>
+            <p class="muted small" style="margin:0;">Permanent UTXO bytes carry 4x weight, prunable PQ witness bytes 1x, so 17 KB hash-based vaults stay affordable.</p>
+          </div>
+          <div class="card reveal">
+            <h3>Bridge-first liquidity</h3>
+            <p class="muted small" style="margin:0;">Native SHA3-256 HTLCs and cross-family multisig vaults are the path to 1:1 wrapped <span class="mono">wPQC</span> liquidity on DEXs ahead of native listings.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ROADMAP ================= -->
+    <section id="roadmap">
+      <div class="container">
+        <div class="sec-head reveal">
+          <h2>Keep up with<br /><span class="soft">the road to mainnet.</span></h2>
+          <div class="carousel-nav">
+            <button class="circ" aria-label="Previous" onclick="slideRail(-1)">&larr;</button>
+            <button class="circ" aria-label="Next" onclick="slideRail(1)">&rarr;</button>
+          </div>
+        </div>
+        <div class="rail reveal" id="rail">
+          <article class="phase">
+            <div class="phase-art" style="background: radial-gradient(circle at 30% 120%, rgba(92,242,176,.7), transparent 60%), linear-gradient(135deg, #0d2b25, #0b1a33);"><b>01</b></div>
+            <div class="phase-body">
+              <span class="status-badge status-safe" style="align-self:flex-start;">COMPLETE</span>
+              <h3>Core protocol v1–v3</h3>
+              <p>Pure-Rust UTXO PoW node, ML-DSA-65 and SLH-DSA-128f/128s, authenticated ML-KEM-768 + ML-DSA-65 P2P mesh, 256-bit compact target PoW, BIP-143/341 sighash, redb KV storage, witness pruning, SPV proofs, PQScript VM, BIP-39 WASM wallet. 31/31 integration tests passing.</p>
+            </div>
+          </article>
+          <article class="phase">
+            <div class="phase-art" style="background: radial-gradient(circle at 80% -10%, rgba(34,211,238,.75), transparent 60%), linear-gradient(135deg, #0b1a33, #1a1240);"><b>02</b></div>
+            <div class="phase-body">
+              <span class="status-badge status-warn" style="align-self:flex-start;">NEXT</span>
+              <h3>Public testnet</h3>
+              <p>Dockerized seed nodes across 3+ regions, a public faucet, authenticated P2P handshakes and community mining stress tests.</p>
+            </div>
+          </article>
+          <article class="phase">
+            <div class="phase-art" style="background: radial-gradient(circle at 20% 0%, rgba(123,97,255,.8), transparent 60%), linear-gradient(135deg, #1a1240, #0b0b18);"><b>03</b></div>
+            <div class="phase-body">
+              <span class="status-badge" style="align-self:flex-start; background:rgba(34,211,238,.12); color:var(--g2); border:1px solid rgba(34,211,238,.3);">PLANNED</span>
+              <h3>Audit &amp; DEX bridge</h3>
+              <p>Independent cryptographic and consensus audit, Rosetta conformance, and 1:1 HTLC-backed wrapped <span class="mono">wPQC</span> DEX pools.</p>
+            </div>
+          </article>
+          <article class="phase">
+            <div class="phase-art" style="background: radial-gradient(circle at 50% 130%, rgba(123,97,255,.7), transparent 60%), radial-gradient(circle at 100% 0%, rgba(92,242,176,.5), transparent 50%), #0b0b18;"><b>04</b></div>
+            <div class="phase-body">
+              <span class="status-badge" style="align-self:flex-start; background:rgba(123,97,255,.14); color:#b6a8ff; border:1px solid rgba(123,97,255,.35);">PLANNED</span>
+              <h3>Mainnet &amp; listings</h3>
+              <p>Fair-launch genesis, market-data tracking, native exchange integrations and institutional cross-family PQ custody vaults.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= BUILD ================= -->
+    <section id="build">
+      <div class="container build-wrap">
+        <div class="sec-head reveal">
+          <h2>Build alongside<br /><span class="soft">the network.</span></h2>
+          <p class="sec-lede bar">Whether you mine, run a node, write contracts or just hold, there's a place for you on PQChain.</p>
+        </div>
+        <div class="build-grid">
+          <a class="build-card reveal" href="#telemetry">
+            <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M7 7l4 9M17 7l-4 9M7.2 6h9.6"/></svg>
+            <h3>Run a node</h3>
+            <p>Join the ML-KEM-768 encrypted mesh, validate every block and serve SPV proofs to light clients.</p>
+          </a>
+          <a class="build-card reveal" href="/" id="buildMine">
+            <svg viewBox="0 0 24 24"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z"/><path d="M12 11l8-4.5M12 11v9M12 11L4 6.5"/></svg>
+            <h3>Mine PQC</h3>
+            <p>BLAKE3 proof-of-work, cumulative-work fork choice, and 100% of transaction fees paid to miners.</p>
+          </a>
+          <a class="build-card reveal" href="#demo">
+            <svg viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg>
+            <h3>Write PQScript</h3>
+            <p>Cross-family multisig, CLTV timelock vaults and SHA3-256 HTLCs, all built in as templates.</p>
+          </a>
+          <a class="build-card reveal" href="/wallet" id="buildWallet">
+            <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/></svg>
+            <h3>Hold with the WASM wallet</h3>
+            <p>Non-custodial, in-browser signing with 24-word HD-PQ recovery. Keys never leave your device.</p>
+          </a>
+          <a class="build-card reveal" href="/whitepaper">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><circle cx="18" cy="16" r="3"/><path d="M20.2 18.2L22 20"/></svg>
+            <h3>Integrate an exchange</h3>
+            <p>A 19-endpoint Rosetta / Mesh API with offline HSM signing and HMAC-SHA3-256 signed webhooks.</p>
+          </a>
+          <a class="build-card reveal" href="/whitepaper">
+            <svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
+            <h3>Read the whitepaper</h3>
+            <p>Consensus rules, the cryptographic stack, tokenomics and the full mainnet hardening roadmap.</p>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="foot-cols">
+        <div>
+          <a class="brand" href="#top" style="margin-bottom:14px;">
+            <svg class="brand-mark" viewBox="0 0 26 22" aria-hidden="true"><path d="M2 2h14l8 9-8 9H2l8-9z" fill="none" stroke="url(#bm)" stroke-width="2.2" stroke-linejoin="round"/><path d="M10 11h8" stroke="url(#bm)" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>PQCHAIN</span>
+          </a>
+          <p>Post-quantum UTXO blockchain implementing NIST FIPS 203, 204 and 205 in pure safe Rust.</p>
+        </div>
+        <div>
+          <h5>Learn</h5>
+          <a id="footWhitepaper" href="/whitepaper">Whitepaper</a>
+          <a href="#architecture">Technology</a>
+          <a href="#tokenomics">Tokenomics</a>
+          <a href="#roadmap">Roadmap</a>
+        </div>
+        <div>
+          <h5>Build</h5>
+          <a id="footExplorer" href="/">Block Explorer</a>
+          <a href="#demo">Quantum Lab</a>
+          <a href="#build">Get started</a>
+        </div>
+        <div>
+          <h5>Use</h5>
+          <a href="/wallet" id="footWallet">WASM Wallet</a>
+          <a href="#telemetry">Live network</a>
+          <a href="#feed">Activity</a>
+        </div>
+        <div>
+          <h5>Standards</h5>
+          <a href="https://csrc.nist.gov/pubs/fips/203/final" target="_blank" rel="noopener">FIPS 203 · ML-KEM</a>
+          <a href="https://csrc.nist.gov/pubs/fips/204/final" target="_blank" rel="noopener">FIPS 204 · ML-DSA</a>
+          <a href="https://csrc.nist.gov/pubs/fips/205/final" target="_blank" rel="noopener">FIPS 205 · SLH-DSA</a>
+        </div>
+      </div>
+      <div class="foot-legal">
+        <span>© <span id="year"></span> PQChain. Testnet software, not yet audited. Nothing on this site is financial advice.</span>
+        <span class="mono">Protocol v4 · pure safe Rust</span>
+      </div>
+    </div>
+    <div class="wordmark" aria-hidden="true">PQCHAIN</div>
+  </footer>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const shortHex = (h, n = 12) => h ? `${h.slice(0, n)}…${h.slice(-6)}` : '—';
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('year').textContent = new Date().getFullYear();
+
+    // ---------- Environment detection (live node / static edge / file://) ----------
+    const isFileProto = window.location.protocol === 'file:';
+    const isLocalNode = !isFileProto && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+    const urlRpcParam = !isFileProto ? (new URLSearchParams(window.location.search).get('rpc') || '').trim().replace(/\/+$/, '') : '';
+    let rpcBase = urlRpcParam || (isLocalNode ? window.location.origin : 'http://127.0.0.1:8081');
+    $('rpcBaseInput').value = rpcBase;
+    if (isFileProto) {
+      ['navWhitepaper', 'heroWhitepaper', 'footWhitepaper'].forEach(id => $(id).href = './whitepaper.html');
+      ['navWallet', 'footWallet', 'buildWallet'].forEach(id => $(id).href = './wallet.html');
+      ['navExplorer', 'heroExplorer', 'footExplorer', 'feedExplorer', 'buildMine'].forEach(id => $(id).href = 'http://127.0.0.1:8081/');
+    } else if (!isLocalNode) {
+      // Public static hosting (Cloudflare Workers): route primary CTA to WASM wallet and auto-discover public seed RPC.
+      $('navExplorer').href = '/wallet';
+      $('navExplorer').textContent = 'Open Wallet →';
+      $('heroExplorer').href = '/wallet';
+      $('heroExplorer').querySelector('.pill').textContent = 'Open the wallet';
+      $('footExplorer').href = '/wallet';
+      $('footExplorer').textContent = 'WASM Browser Wallet';
+      if (!urlRpcParam) {
+        fetch('/config.json').then(r => r.ok ? r.json() : null).then(cfg => {
+          if (cfg && cfg.public_seed_rpc) {
+            rpcBase = cfg.proxy_enabled ? window.location.origin : cfg.public_seed_rpc;
+            $('rpcBaseInput').value = cfg.public_seed_rpc;
+            pollLiveNode();
+            pollFeed();
+          }
+        }).catch(() => {});
+      }
+    }
+
+    function connectRpc() {
+      const val = $('rpcBaseInput').value.trim().replace(/\/+$/, '');
+      if (val) {
+        rpcBase = val;
+        ['navExplorer', 'heroExplorer', 'footExplorer', 'feedExplorer'].forEach(id => $(id).href = `${rpcBase}/`);
+      }
+      pollLiveNode();
+      pollFeed();
+    }
+
+    // ---------- Live telemetry ----------
+    let nodeOnline = false;
+    async function pollLiveNode() {
+      try {
+        const res = await fetch(`${rpcBase}/api/status`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const s = await res.json();
+        nodeOnline = true;
+        $('heroDot').className = 'dot';
+        $('srcDot').className = 'dot';
+        $('heroStatusText').textContent = `Live node ${s.node_id} · Protocol v${s.chain.protocol_version} · Height #${s.chain.height.toLocaleString()}`;
+        $('nodeConnLabel').textContent = `Connected · ${s.node_id}`;
+        $('liveHeightLabel').textContent = 'Chain height';
+        $('liveHeight').textContent = `#${s.chain.height.toLocaleString()}`;
+        $('liveTip').textContent = `Tip ${shortHex(s.chain.tip_hash, 14)}`;
+        $('liveTxLabel').textContent = 'Transactions to date';
+        $('liveTxCount').textContent = (s.chain.total_transactions ?? 0).toLocaleString();
+        $('liveTxSub').textContent = `${(s.chain.utxo_count ?? 0).toLocaleString()} active UTXOs`;
+        $('liveSupply').textContent = s.total_supply_formatted;
+        $('liveUtxos').textContent = `of 21,000,000 PQC max`;
+        $('livePeers').textContent = `${s.peer_count}`;
+        $('liveDiff').textContent = 'ML-KEM-768 + ChaCha20-Poly1305';
+        $('livePruned').textContent = `${(s.chain.total_witness_bytes_saved || 0).toLocaleString()} B`;
+        $('livePrunedSub').textContent = `${s.chain.pruned_blocks_count} witness-pruned block(s)`;
+        $('liveDiffBits').textContent = `${s.chain.next_difficulty_bits} bits`;
+        $('liveDiffSub').textContent = 'Equivalent bits of the 256-bit nBits target';
+      } catch {
+        nodeOnline = false;
+        $('heroDot').className = 'dot offline';
+        $('srcDot').className = 'dot offline';
+        $('heroStatusText').textContent = 'PQChain Protocol v4 · NIST FIPS 203 / 204 / 205 · Pure Safe Rust';
+        $('nodeConnLabel').textContent = `No node at ${rpcBase}. Showing measured release-build specs.`;
+        $('liveHeightLabel').textContent = 'ML-DSA-65 signature verify';
+        $('liveHeight').textContent = '0.122 ms';
+        $('liveTip').textContent = 'Measured · release build · single thread';
+        $('liveTxLabel').textContent = 'BLAKE3 proof-of-work hash rate';
+        $('liveTxCount').textContent = '5.61M H/s';
+        $('liveTxSub').textContent = 'Measured · single CPU thread';
+        $('liveSupply').textContent = '21M';
+        $('liveUtxos').textContent = '50 PQC / block · 4-yr halving';
+        $('livePeers').textContent = 'ML-KEM-768';
+        $('liveDiff').textContent = 'ChaCha20-Poly1305 AEAD';
+        $('livePruned').textContent = '85–97%';
+        $('livePrunedSub').textContent = 'Verified witness pruning ratio';
+        $('liveDiffBits').textContent = '8–64 bits';
+        $('liveDiffSub').textContent = '256-bit compact nBits, ×4 / ÷4 clamp';
+      }
+    }
+
+    // ---------- Activity feed ----------
+    const FEED_CATS = {
+      all: { label: 'All', color: '#fff' },
+      blocks: { label: 'Blocks', color: 'var(--g3)' },
+      mempool: { label: 'Mempool', color: 'var(--g2)' },
+      protocol: { label: 'Protocol', color: 'var(--g1)' },
+      ecosystem: { label: 'Ecosystem', color: 'var(--amber)' },
+    };
+    const PROTOCOL_FEED = [
+      { cat: 'protocol', tag: 'PROTOCOL', text: 'Protocol v4 adds 100-block coinbase maturity, MTP-11 + 2h drift, 256-bit compact nBits, and BIP-143/341 v3 sighash' },
+      { cat: 'protocol', tag: 'PROTOCOL', text: 'Consensus enforces input.scheme == utxo.scheme, blocking signature downgrade attacks' },
+      { cat: 'protocol', tag: 'PROTOCOL', text: 'PQScript VM ships cross-family 2-of-3 multisig, CLTV vaults and SHA3-256 HTLCs' },
+      { cat: 'protocol', tag: 'PROTOCOL', text: 'Historical witness pruning cuts block storage by 85–97% with SPV proofs intact' },
+      { cat: 'ecosystem', tag: 'ECOSYSTEM', text: 'Non-custodial WASM wallet (292 KB) with BIP-39 2048-word mnemonics & HTLC signing live at /wallet' },
+      { cat: 'ecosystem', tag: 'ECOSYSTEM', text: 'Rosetta / Mesh v1.4.13 Data + Construction API, 19 endpoints with offline HSM signing' },
+      { cat: 'ecosystem', tag: 'ECOSYSTEM', text: 'HMAC-SHA3-256 signed exchange webhooks: tx.mempool, tx.confirmed, chain.reorg' },
+      { cat: 'protocol', tag: 'PROTOCOL', text: 'ML-KEM-768 + ChaCha20-Poly1305 encrypted P2P mesh, 0.151 ms full handshake' },
+      { cat: 'protocol', tag: 'PROTOCOL', text: '31 / 31 release integration tests passing across P0–P5 security, v4 consensus, redb, PQScript & Rosetta conformance' },
+    ];
+    let feedLive = [];
+    let feedFilter = 'all';
+
+    function timeAgo(ts) {
+      if (!ts) return '';
+      const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+      if (d < 60) return `${d}s ago`;
+      if (d < 3600) return `${Math.floor(d / 60)}m ago`;
+      if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
+      return `${Math.floor(d / 86400)}d ago`;
+    }
+
+    async function pollFeed() {
+      try {
+        const [bRes, mRes] = await Promise.all([
+          fetch(`${rpcBase}/api/blocks?limit=8`),
+          fetch(`${rpcBase}/api/mempool`).catch(() => null),
+        ]);
+        if (!bRes.ok) throw new Error(`HTTP ${bRes.status}`);
+        const blocks = await bRes.json();
+        let mem = [];
+        if (mRes && mRes.ok) {
+          const m = await mRes.json();
+          mem = Array.isArray(m) ? m : (m.transactions || m.txs || []);
+        }
+        const items = [];
+        mem.slice(0, 4).forEach(tx => items.push({
+          cat: 'mempool', tag: 'MEMPOOL',
+          text: `Pending tx ${shortHex(tx.txid, 10)} · ${((tx.size_bytes || 0) / 1024).toFixed(1)} KB · ${(tx.inputs || []).length} in / ${(tx.outputs || []).length} out${tx.inputs && tx.inputs[0] ? ` · ${tx.inputs[0].scheme_name}` : ''}`,
+        }));
+        blocks.forEach(b => items.push({
+          cat: 'blocks', tag: b.witness_pruned ? 'PRUNED' : 'BLOCK', time: b.timestamp,
+          text: `Block #${Number(b.height).toLocaleString()} · ${b.tx_count} tx · ${((b.size_bytes || 0) / 1024).toFixed(1)} KB · ${b.difficulty_bits}-bit PoW${b.witness_pruned ? ` · witnesses pruned (−${Number(b.pruned_witness_bytes || 0).toLocaleString()} B)` : ''}`,
+        }));
+        feedLive = items;
+      } catch {
+        feedLive = [];
+      }
+      renderFeed();
+    }
+
+    function renderFeed() {
+      const all = [...feedLive, ...PROTOCOL_FEED];
+      const counts = { all: all.length };
+      all.forEach(i => counts[i.cat] = (counts[i.cat] || 0) + 1);
+      $('feedSide').innerHTML = '<h4>Explore<br />categories</h4>' + Object.entries(FEED_CATS).map(([k, c]) => `
+        <button class="feed-cat ${k === feedFilter ? 'active' : ''}" onclick="setFeedFilter('${k}')">
+          <span>${c.label}</span><span class="n">${counts[k] || 0}</span>
+        </button>`).join('');
+      const live = feedLive.length > 0;
+      $('feedDot').className = live ? 'dot' : 'dot offline';
+      $('feedTitle').textContent = live ? `LIVE · ${rpcBase.replace(/^https?:\/\//, '')}` : 'PROTOCOL LOG · connect a node for live blocks';
+      const rows = (feedFilter === 'all' ? all : all.filter(i => i.cat === feedFilter)).slice(0, 10);
+      $('feedList').innerHTML = rows.length ? rows.map((r, i) => `
+        <li class="feed-row" style="animation-delay:${i * 35}ms">
+          <span class="idx">${i + 1}</span>
+          <span class="txt" title="${esc(r.text)}">${esc(r.text)}</span>
+          <span class="ago">${timeAgo(r.time)}</span>
+          <span class="tag"><i style="background:${FEED_CATS[r.cat].color}"></i>${esc(r.tag)}</span>
+        </li>`).join('') : '<li class="feed-row"><span></span><span class="txt muted">Nothing here yet.</span></li>';
+    }
+    function setFeedFilter(k) { feedFilter = k; renderFeed(); }
+
+    // ---------- Standards marquee ----------
+    (function buildMarquee() {
+      const items = [
+        ['FIPS 203', 'ML-KEM-768'], ['FIPS 204', 'ML-DSA-65'], ['FIPS 205', 'SLH-DSA'], ['FIPS 202', 'SHA3-256'],
+        ['BLAKE3', 'PROOF-OF-WORK'], ['RUST', 'PURE · SAFE'], ['BECH32M', 'pq1 ADDRESSES'], ['ROSETTA', 'v1.4.13'],
+        ['CHACHA20', 'POLY1305'], ['WASM', 'NON-CUSTODIAL'],
+      ];
+      const glyph = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" fill="none" stroke="url(#bm)" stroke-width="1.6"/></svg>';
+      const html = items.map(([a, b]) => `<span class="marquee-item">${glyph}${a}<small>${b}</small></span>`).join('');
+      $('marqueeTrack').innerHTML = html + html;
+    })();
+
+    // ---------- Light ribbons (canvas) ----------
+    function ribbon(canvas, cfg) {
+      const ctx = canvas.getContext('2d');
+      let w = 0, h = 0, t = cfg.t0 || 0, raf = null, visible = false;
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = canvas.clientWidth; h = canvas.clientHeight;
+        canvas.width = w * dpr; canvas.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        draw();
+      }
+      function draw() {
+        ctx.clearRect(0, 0, w, h);
+        ctx.globalCompositeOperation = 'lighter';
+        const x0 = w * cfg.x0, x1 = w * cfg.x1;
+        const g = ctx.createLinearGradient(x0, 0, x1, 0);
+        cfg.stops.forEach(([o, c]) => g.addColorStop(o, c));
+        const N = cfg.lines, steps = 90;
+        for (let pass = 0; pass < 2; pass++) {
+          ctx.lineWidth = pass === 0 ? cfg.glow : 1;
+          ctx.strokeStyle = g;
+          ctx.globalAlpha = pass === 0 ? 0.06 : cfg.alpha;
+          for (let i = 0; i < N; i++) {
+            const k = i / (N - 1) - 0.5;
+            ctx.beginPath();
+            for (let s = 0; s <= steps; s++) {
+              const u = s / steps;
+              const x = x0 + (x1 - x0) * u;
+              const base = h * (cfg.y0 + (cfg.y1 - cfg.y0) * u);
+              const twist = Math.cos(u * cfg.twist + t + cfg.phase);
+              const wave = Math.sin(u * cfg.freq + t * 0.7 + i * cfg.drift) * cfg.amp * h;
+              const y = base + k * cfg.spread * h * twist + wave * (0.4 + Math.abs(k));
+              s === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+      function loop() { t += cfg.speed; draw(); raf = visible ? requestAnimationFrame(loop) : null; }
+      new IntersectionObserver(([e]) => {
+        visible = e.isIntersecting;
+        if (visible && !raf && !reduceMotion) raf = requestAnimationFrame(loop);
+      }).observe(canvas);
+      window.addEventListener('resize', resize);
+      resize();
+    }
+
+    ribbon($('heroCanvas'), {
+      x0: 0.22, x1: 1.1, y0: 1.0, y1: 0.05, lines: 64, spread: 0.46, twist: 3.4, freq: 2.4,
+      amp: 0.03, drift: 0.035, phase: 0.6, speed: 0.0045, glow: 14, alpha: 0.62,
+      stops: [[0, 'rgba(123,97,255,0)'], [0.25, 'rgba(123,97,255,0.9)'], [0.6, 'rgba(34,211,238,0.95)'], [0.9, 'rgba(92,242,176,0.9)'], [1, 'rgba(92,242,176,0)']],
+    });
+    ribbon($('streakCanvas'), {
+      x0: -0.05, x1: 1.05, y0: 0.5, y1: 0.5, lines: 34, spread: 0.7, twist: 1.6, freq: 3.5,
+      amp: 0.06, drift: 0.11, phase: 2.1, speed: 0.003, glow: 14, alpha: 0.5,
+      stops: [[0, 'rgba(92,242,176,0)'], [0.2, 'rgba(92,242,176,0.8)'], [0.5, 'rgba(34,211,238,0.9)'], [0.8, 'rgba(123,97,255,0.9)'], [1, 'rgba(123,97,255,0)']],
+    });
+
+    // ---------- Scroll polish ----------
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+    window.addEventListener('scroll', () => $('nav').classList.toggle('scrolled', window.scrollY > 10), { passive: true });
+    function slideRail(dir) { const r = $('rail'); r.scrollBy({ left: dir * (r.firstElementChild.offsetWidth + 16), behavior: 'smooth' }); }
+
+    // ---------- Lab tabs ----------
+    function openTab(evt, tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      evt.currentTarget.classList.add('active');
+      $(tabId).classList.add('active');
+    }
+
+    // Tab 1: Quantum Attack Simulator
+    const SCENARIOS = {
+      normal: {
+        title: 'Baseline World (No Cryptographically Relevant Quantum Computer Yet)',
+        desc: 'All chains operate normally today—except adversaries can already record classical P2P traffic and exposed public keys for future decryption (Harvest-Now-Decrypt-Later).',
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'secp256k1 ECDSA', 'Classical TLS / ECDH', ['SAFE TODAY', 'status-safe', 'Vulnerable to future CRQC']],
+          ['Single-Scheme PQ Chain (Lattice-only)', 'ML-DSA only', 'Classical or ML-KEM', ['SAFE TODAY', 'status-safe', 'Single mathematical family risk']],
+          ['PQChain v3 (Crypto-Agile)', 'ML-DSA-65 + SLH-DSA + PQScript', 'ML-KEM-768 + ChaCha20', ['QUANTUM-READY', 'status-safe', 'Dual-family + encrypted P2P']],
+        ],
+      },
+      shor: {
+        title: "Shor's Algorithm Attack (Cryptographically Relevant Quantum Computer)",
+        desc: "A CRQC solves integer factorization (RSA) and elliptic-curve discrete logarithms (ECDSA/Ed25519) in polynomial time, stealing funds from any exposed public key or mempool transaction.",
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'secp256k1 ECDSA', 'Classical ECDH', ['COMPROMISED', 'status-broken', 'Private keys recovered in minutes; mempool front-run']],
+          ['Single-Scheme PQ Chain (Lattice-only)', 'ML-DSA only', 'ML-KEM-768', ['PROTECTED', 'status-safe', 'Immune to Shor\'s algorithm']],
+          ['PQChain v3 (Crypto-Agile)', 'ML-DSA-65 + SLH-DSA + PQScript', 'ML-KEM-768 + ChaCha20', ['FULLY PROTECTED', 'status-safe', 'Immune to Shor; unspent keys hidden behind 32B SHA3']],
+        ],
+      },
+      hndl: {
+        title: 'Harvest-Now-Decrypt-Later (Nation-State P2P Traffic Recording)',
+        desc: 'Adversaries archive encrypted P2P traffic today and decrypt it years later when quantum computers mature, exposing peer topologies, mempool origins, and private channels.',
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'ECDSA', 'Unencrypted or ECDH', ['EXPOSED', 'status-broken', 'Recorded ECDH handshakes decrypted retroactively']],
+          ['Lattice-Signature Chain (Classical TLS)', 'ML-DSA', 'Classical TLS / RSA', ['TRANSPORT EXPOSED', 'status-warn', 'Signatures safe, but P2P sessions decrypted later']],
+          ['PQChain v3 (Crypto-Agile)', 'ML-DSA-65 + SLH-DSA', 'Ephemeral ML-KEM-768', ['FORWARD-SECRET PQ', 'status-safe', 'FIPS 203 KEM + ChaCha20-Poly1305 resists HNDL']],
+        ],
+      },
+      lattice: {
+        title: 'Hypothetical Classical/Quantum Cryptanalytic Break of Module Lattices',
+        desc: 'What if a mathematical breakthrough weakens lattice cryptography (ML-DSA) tomorrow? Crypto-agility across independent hardness families prevents an existential chain halt.',
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'ECDSA', 'Classical', ['UNAFFECTED BY LATTICE', 'status-warn', 'Still broken by Shor\'s algorithm']],
+          ['Single-Scheme PQ Chain (Lattice-only)', 'ML-DSA only', 'ML-KEM only', ['EMERGENCY HARD FORK', 'status-broken', 'All addresses locked to broken family; chain halts']],
+          ['PQChain v3 (Crypto-Agile)', 'SLH-DSA (0x02/0x03) + 2-of-3 Multisig', 'ML-KEM-768 + SLH-DSA Auth', ['SEAMLESS MIGRATION', 'status-safe', 'Users move funds directly to zero-lattice FIPS 205 SLH-DSA vaults']],
+        ],
+      },
+    };
+
+    function setScenario(key, btn) {
+      if (btn) {
+        document.querySelectorAll('.scen-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      }
+      const s = SCENARIOS[key];
+      $('scenarioSummary').innerHTML = `<strong style="color:#fff; font-weight:500;">${s.title}</strong><div class="muted small" style="margin-top:4px;">${s.desc}</div>`;
+      $('scenarioTable').innerHTML = s.rows.map(([name, auth, p2p, [badge, cls, note]]) => `
+        <tr>
+          <td><strong style="font-weight:500;">${name}</strong></td>
+          <td class="mono small">${auth}</td>
+          <td class="mono small">${p2p}</td>
+          <td><span class="status-badge ${cls}">${badge}</span><div class="muted small" style="margin-top:6px;">${note}</div></td>
+        </tr>
+      `).join('');
+    }
+
+    // Tab 2: Witness Pruning & SPV Calculator (exact PQChain byte sizes & measured verify times)
+    function updatePruningCalc() {
+      const nTx = parseInt($('slTxCount').value, 10);
+      let pF = parseInt($('slSlhF').value, 10);
+      let pS = parseInt($('slSlhS').value, 10);
+      if (pF + pS > 100) {
+        pS = 100 - pF;
+        $('slSlhS').value = pS;
+      }
+      const pM = 100 - pF - pS;
+      $('lblTxCount').textContent = `${nTx} txs`;
+      $('lblSlhF').textContent = `${pF}%`;
+      $('lblSlhS').textContent = `${pS}%`;
+      $('lblMlDsa').textContent = `${pM}%`;
+
+      const nF = Math.round(nTx * pF / 100);
+      const nS = Math.round(nTx * pS / 100);
+      const nM = Math.max(0, nTx - nF - nS);
+
+      const headerBytes = 128;
+      const coinbaseBytes = 110;
+      const baseTxBytes = 138; // 1 input outpoint + 2 outputs + headers
+      const witnessM = 1952 + 3309;
+      const witnessF = 32 + 17088;
+      const witnessS = 32 + 7856;
+
+      const prunedBytes = headerBytes + coinbaseBytes + nTx * baseTxBytes;
+      const witnessBytes = nM * witnessM + nF * witnessF + nS * witnessS;
+      const fullBytes = prunedBytes + witnessBytes;
+      const savingsPct = (witnessBytes / fullBytes) * 100;
+
+      const hops = Math.ceil(Math.log2(Math.max(1, nTx + 1)));
+      const spvBytes = 128 + 32 + hops * 33;
+      const verifyMs = nM * 0.122 + nF * 4.144 + nS * 1.188;
+
+      $('outFullSize').textContent = `${(fullBytes / 1024).toFixed(1)} KB (${fullBytes.toLocaleString()} B)`;
+      $('outPrunedSize').textContent = `${(prunedBytes / 1024).toFixed(1)} KB (${prunedBytes.toLocaleString()} B)`;
+      $('barPruned').style.width = `${Math.max(3, (prunedBytes / fullBytes) * 100).toFixed(1)}%`;
+      $('outSavingsPct').textContent = `${savingsPct.toFixed(1)}%`;
+      $('outSpvSize').textContent = `${spvBytes} B`;
+      $('outSpvHops').textContent = `${hops} SHA3-256 Merkle hops`;
+      $('outVerifyMs').textContent = `${verifyMs.toFixed(1)} ms`;
+    }
+
+    // Tab 3: Tokenomics & Halving Curve
+    function supplyAtYear(year) {
+      let remaining = year;
+      let reward = 50;
+      let total = 0;
+      let treasury = 0;
+      let epoch = 0;
+      const blocksPerYear = 52500; // 210,000 / 4 yrs
+      while (remaining > 0 && reward > 0.00000001) {
+        const yrsInEpoch = Math.min(4, remaining);
+        const minted = yrsInEpoch * blocksPerYear * reward;
+        total += minted;
+        if (epoch <= 1) treasury += minted * 0.10;
+        remaining -= yrsInEpoch;
+        if (remaining > 0) {
+          reward /= 2;
+          epoch += 1;
+        }
+      }
+      return { total: Math.min(21_000_000, total), reward, epoch, treasury };
+    }
+
+    function updateEmission() {
+      const yr = parseInt($('slYear').value, 10);
+      const gov = $('govModel').value;
+      const block = yr * 52500;
+      const cur = supplyAtYear(yr);
+      const annualMint = 52500 * cur.reward;
+      const inflation = cur.total > 0 ? (annualMint / cur.total) * 100 : 100;
+
+      $('lblYear').textContent = `Year ${yr} (Block ${block.toLocaleString()})`;
+      $('emSupply').textContent = `${(cur.total / 1e6).toFixed(2)}M PQC`;
+      $('emPct').textContent = `${((cur.total / 21_000_000) * 100).toFixed(1)}% of 21M cap`;
+      $('emReward').textContent = `${cur.reward.toFixed(3)} PQC`;
+      $('emEpoch').textContent = `Halving Epoch ${cur.epoch}`;
+      $('emInflation').textContent = yr === 0 ? 'Genesis' : `${inflation.toFixed(2)}%/yr`;
+      if (gov === 'treasury') {
+        $('emTreasury').textContent = `${(cur.treasury / 1e6).toFixed(2)}M PQC`;
+        $('emTreasuryNote').textContent = cur.epoch <= 1 ? '10% split active (sunsets Yr 8)' : 'Sunset complete (100% to miners)';
+      } else {
+        $('emTreasury').textContent = '0.00M PQC';
+        $('emTreasuryNote').textContent = '100% pure PoW to miners';
+      }
+
+      const pts = [];
+      for (let y = 0; y <= 24; y++) {
+        const s = supplyAtYear(y).total;
+        const x = 40 + (y / 24) * 440;
+        const py = 190 - (s / 21_000_000) * 165;
+        pts.push(`${x.toFixed(1)},${py.toFixed(1)}`);
+      }
+      const selX = 40 + (yr / 24) * 440;
+      const selY = 190 - (cur.total / 21_000_000) * 165;
+      $('emissionSvg').innerHTML = `
+        <defs><linearGradient id="emG" x1="0" x2="1"><stop offset="0" stop-color="#7b61ff"/><stop offset=".55" stop-color="#22d3ee"/><stop offset="1" stop-color="#5cf2b0"/></linearGradient></defs>
+        <line x1="40" y1="25" x2="480" y2="25" stroke="rgba(255,255,255,.08)" stroke-dasharray="4 4" />
+        <line x1="40" y1="107" x2="480" y2="107" stroke="rgba(255,255,255,.08)" stroke-dasharray="4 4" />
+        <line x1="40" y1="190" x2="480" y2="190" stroke="rgba(255,255,255,.18)" />
+        <line x1="40" y1="20" x2="40" y2="190" stroke="rgba(255,255,255,.18)" />
+        <text x="5" y="29" fill="#8b8d98" font-size="10" font-family="monospace">21M</text>
+        <text x="5" y="111" fill="#8b8d98" font-size="10" font-family="monospace">10.5M</text>
+        <text x="40" y="208" fill="#8b8d98" font-size="10" font-family="monospace">Yr 0</text>
+        <text x="245" y="208" fill="#8b8d98" font-size="10" font-family="monospace">Yr 12</text>
+        <text x="448" y="208" fill="#8b8d98" font-size="10" font-family="monospace">Yr 24</text>
+        <polyline fill="none" stroke="url(#emG)" stroke-width="3" stroke-linejoin="round" points="${pts.join(' ')}" />
+        <line x1="${selX}" y1="25" x2="${selX}" y2="190" stroke="rgba(255,255,255,.35)" stroke-dasharray="3 3" />
+        <circle cx="${selX}" cy="${selY}" r="6" fill="#5cf2b0" stroke="#000" stroke-width="2" />
+      `;
+    }
+
+    // Tab 4: Benchmarks
+    const BASELINE_BENCH = {
+      signatures: [
+        { display_name: 'ML-DSA-65 (NIST FIPS 204)', family: 'Module-Lattice', pk_bytes: 1952, sig_bytes: 3309, keygen_ms: 0.343, sign_ms: 0.759, verify_ms: 0.122 },
+        { display_name: 'SLH-DSA-SHAKE-128f (NIST FIPS 205)', family: 'Hash-Based (Fast)', pk_bytes: 32, sig_bytes: 17088, keygen_ms: 2.841, sign_ms: 67.094, verify_ms: 4.144 },
+        { display_name: 'SLH-DSA-SHAKE-128s (NIST FIPS 205)', family: 'Hash-Based (Vault)', pk_bytes: 32, sig_bytes: 7856, keygen_ms: 185.561, sign_ms: 1482.097, verify_ms: 1.188 },
+      ],
+      ml_kem_ek_bytes: 1184,
+      ml_kem_ct_bytes: 1088,
+      ml_kem_handshake_ms: 0.151,
+      blake3_hashes_per_sec: 5606575,
+    };
+
+    function renderBench(b) {
+      $('benchTableBody').innerHTML = b.signatures.map(s => `
+        <tr>
+          <td class="mono"><strong style="font-weight:500;">${s.display_name}</strong></td>
+          <td class="small muted">${s.family}</td>
+          <td class="mono">${s.pk_bytes.toLocaleString()} B</td>
+          <td class="mono">${s.sig_bytes.toLocaleString()} B</td>
+          <td class="mono">${s.keygen_ms.toFixed(3)} ms</td>
+          <td class="mono">${s.sign_ms.toFixed(3)} ms</td>
+          <td class="mono" style="color:var(--g3);">${s.verify_ms.toFixed(3)} ms</td>
+        </tr>
+      `).join('') + `
+        <tr>
+          <td class="mono"><strong style="font-weight:500;">ML-KEM-768 + ChaCha20-Poly1305</strong></td>
+          <td class="small muted">NIST FIPS 203 P2P KEM</td>
+          <td class="mono">${b.ml_kem_ek_bytes.toLocaleString()} B</td>
+          <td class="mono">${b.ml_kem_ct_bytes.toLocaleString()} B</td>
+          <td class="mono" colspan="2">${b.ml_kem_handshake_ms.toFixed(3)} ms (full KEX)</td>
+          <td class="mono" style="color:var(--g2);">Forward-secret</td>
+        </tr>
+        <tr>
+          <td class="mono"><strong style="font-weight:500;">BLAKE3-256 Proof-of-Work</strong></td>
+          <td class="small muted">256-bit Quantum-Safe Hash</td>
+          <td class="mono" colspan="2">32 B Header Digest</td>
+          <td class="mono" colspan="3" style="color:var(--g3);">${Math.round(b.blake3_hashes_per_sec).toLocaleString()} H/s (single CPU thread)</td>
+        </tr>
+      `;
+    }
+
+    async function runLiveBench() {
+      $('liveBenchBtn').disabled = true;
+      $('benchSourceLabel').textContent = `Running live Rust cryptographic benchmark on ${rpcBase}...`;
+      try {
+        const res = await fetch(`${rpcBase}/api/bench`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderBench(data);
+        $('benchSourceLabel').textContent = `Live benchmark completed directly on ${rpcBase} (${data.iterations} base iterations).`;
+      } catch (e) {
+        $('benchSourceLabel').textContent = `Could not reach ${rpcBase}/api/bench (${e.message}) — start a node with .\\scripts\\start-testnet.ps1 to run live.`;
+      } finally {
+        $('liveBenchBtn').disabled = false;
+      }
+    }
+
+    // ---------- Init ----------
+    setScenario('shor', document.querySelectorAll('.scen-btn')[1]);
+    updatePruningCalc();
+    updateEmission();
+    renderBench(BASELINE_BENCH);
+    renderFeed();
+    pollLiveNode();
+    pollFeed();
+    setInterval(pollLiveNode, 4000);
+    setInterval(pollFeed, 8000);
+  </script>
+</body>
+</html>

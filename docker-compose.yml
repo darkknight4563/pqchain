@@ -1,0 +1,83 @@
+# PQChain 3-Node Public Seed & Mesh/Rosetta Cluster
+# Usage:
+#   docker compose up -d --build
+#
+# Endpoints once running:
+#   Launch Site  : http://localhost:8081/launch
+#   Whitepaper   : http://localhost:8081/whitepaper
+#   Explorers    : http://localhost:8081  |  http://localhost:8082  |  http://localhost:8083
+#   Mesh/Rosetta : http://localhost:8081/rosetta/network/list
+
+services:
+  seed-1:
+    build: .
+    container_name: pqchain-seed-1
+    restart: unless-stopped
+    command:
+      - node
+      - --data-dir=/data
+      - --p2p=0.0.0.0:19001
+      - --rpc=0.0.0.0:8081
+      - --difficulty=14
+      - --fixed-difficulty
+    ports:
+      - "19001:19001"
+      - "8081:8081"
+    volumes:
+      - seed1_data:/data
+    environment:
+      - RUST_LOG=info
+
+  seed-2:
+    build: .
+    container_name: pqchain-seed-2
+    restart: unless-stopped
+    depends_on:
+      seed-1:
+        condition: service_healthy
+    command:
+      - node
+      - --data-dir=/data
+      - --p2p=0.0.0.0:19001
+      - --rpc=0.0.0.0:8081
+      - --peer=seed-1:19001
+      - --difficulty=14
+      - --fixed-difficulty
+    ports:
+      - "19002:19001"
+      - "8082:8081"
+    volumes:
+      - seed2_data:/data
+    environment:
+      - RUST_LOG=info
+
+  seed-3:
+    build: .
+    container_name: pqchain-seed-3
+    restart: unless-stopped
+    depends_on:
+      seed-1:
+        condition: service_healthy
+      seed-2:
+        condition: service_healthy
+    command:
+      - node
+      - --data-dir=/data
+      - --p2p=0.0.0.0:19001
+      - --rpc=0.0.0.0:8081
+      - --peer=seed-1:19001
+      - --peer=seed-2:19001
+      - --difficulty=14
+      - --fixed-difficulty
+    ports:
+      - "19003:19001"
+      - "8083:8081"
+    volumes:
+      - seed3_data:/data
+    environment:
+      - RUST_LOG=info
+
+volumes:
+  seed1_data:
+  seed2_data:
+  seed3_data:

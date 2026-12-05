@@ -1,0 +1,11 @@
+target/
+/data
+/Claude outputs
+/rosetta-cli-data
+deploy/.env
+node_identity.json
+*.redb
+*.tmp
+*.log
+*.tgz
+.wrangler/

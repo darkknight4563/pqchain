@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PQChain Non-Custodial Browser Wallet (WASM)</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --panel: #0f172a;
+      --panel-2: #16213a;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --purple: #a855f7;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse 70% 40% at 80% -10%, rgba(168, 85, 247, 0.14), transparent 60%),
+        radial-gradient(ellipse 70% 40% at 15% 0%, rgba(56, 189, 248, 0.14), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.55;
+    }
+    header {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(5, 8, 17, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 26px;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .logo {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      display: grid; place-items: center; font-weight: 900; color: #04101d;
+    }
+    .brand h1 { margin: 0; font-size: 17px; color: #fff; }
+    .brand small { color: var(--muted); font-size: 12px; display: block; }
+    .nav-links { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .pill {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.1); color: var(--cyan);
+      text-decoration: none;
+    }
+    .pill.ok { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399; }
+    .pill.amber { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.14); color: #fbbf24; }
+    .pill.purple { border-color: rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.14); color: #d8b4fe; }
+
+    main { max-width: 1240px; margin: 0 auto; padding: 24px 24px 64px; display: grid; gap: 20px; }
+    .banner {
+      background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 12px; padding: 12px 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 920px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px 20px;
+    }
+    h2 { margin: 0 0 12px; font-size: 15px; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .form-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    input, select, textarea {
+      background: #080d1a; border: 1px solid var(--border); color: var(--text);
+      padding: 8px 11px; border-radius: 8px; font-family: var(--mono); font-size: 12px;
+      flex: 1; min-width: 120px;
+    }
+    button {
+      background: linear-gradient(135deg, var(--cyan), #0284c7);
+      color: #03111f; border: none; border-radius: 8px; padding: 8px 14px;
+      font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap;
+    }
+    button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    button:disabled { opacity: 0.5; cursor: wait; }
+
+    .acct-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+      margin-bottom: 10px; background: #0a1020; transition: border-color 0.15s;
+    }
+    .acct-card.selected { border-color: var(--cyan); background: #0e1830; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .small { font-size: 12px; }
+    .addr { word-break: break-all; font-size: 11px; color: #93c5fd; margin-top: 4px; cursor: pointer; }
+
+    .toast {
+      margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+      font-family: var(--mono); font-size: 12px; display: none; word-break: break-all;
+    }
+    .toast.ok { display: block; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+    .toast.err { display: block; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    pre {
+      background: #060a14; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; overflow-x: auto; font-family: var(--mono); font-size: 11px; color: #bae6fd; margin: 8px 0 0;
+      max-height: 220px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">PQ</div>
+      <div>
+        <h1>PQChain Non-Custodial Browser Wallet</h1>
+        <small id="wasmStatus">Loading pure-Rust WebAssembly signer (FIPS 204 / FIPS 205)...</small>
+      </div>
+    </div>
+    <div class="nav-links">
+      <span class="pill ok">100% Client-Side WASM</span>
+      <span class="pill purple">AES-256-GCM Encrypted Vault</span>
+      <a class="pill" id="linkLaunch" href="/launch">Launch Site</a>
+      <a class="pill" id="linkExplorer" href="/">Explorer</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="banner">
+      <div>
+        <strong style="color:#6ee7b7;">Self-Custody Guarantee:</strong>
+        ML-DSA-65 &amp; SLH-DSA private keys are generated using <span class="mono">window.crypto.getRandomValues</span>,
+        encrypted locally with <span class="mono">AES-256-GCM</span>, and <strong>never leave your browser</strong>.
+        Only signed transactions are broadcast to the node.
+      </div>
+      <div class="form-row" style="margin:0;">
+        <input id="rpcInput" value="" placeholder="http://127.0.0.1:8081" style="width:200px;" />
+        <button class="secondary" onclick="refreshBalances()">Sync Node</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- LEFT: VAULT & ACCOUNTS -->
+      <div style="display:grid; gap:20px;">
+        <div class="card">
+          <h2>
+            <span>Encrypted Local Vault (AES-256-GCM)</span>
+            <span id="vaultBadge" class="pill amber">Unlocked (In-Memory)</span>
+          </h2>
+          <div class="form-row">
+            <input id="vaultPass" type="password" placeholder="Vault passphrase (min 6 chars)" />
+            <button onclick="saveEncryptedVault()">Encrypt &amp; Save</button>
+            <button class="secondary" onclick="unlockVault()">Unlock</button>
+            <button class="secondary" onclick="lockVault()">Lock</button>
+          </div>
+          <div class="form-row" style="margin-bottom:0;">
+            <button class="secondary" onclick="exportBackup()">Export Encrypted Backup (.json)</button>
+            <button class="secondary" onclick="document.getElementById('importFile').click()">Import Backup</button>
+            <input id="importFile" type="file" accept=".json" style="display:none;" onchange="importBackup(event)" />
+          </div>
+          <div id="vaultToast" class="toast"></div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>24-Word HD-PQ Recovery Phrase (Deterministic Restore)</span>
+            <span class="pill">m/pq/{scheme}/{index}</span>
+          </h2>
+          <div class="small muted" style="margin-bottom:8px;">
+            Generate or paste a 24-word phrase to deterministically derive identical <strong>ML-DSA-65</strong> and <strong>SLH-DSA</strong> keys in any browser without server storage.
+          </div>
+          <div class="form-row">
+            <textarea id="seedPhraseInput" rows="2" placeholder="Click 'New 24-Word Phrase' or paste an existing recovery phrase to restore..."></textarea>
+          </div>
+          <div class="form-row" style="margin-bottom:0;">
+            <button class="secondary" onclick="generate24Words()">New 24-Word Phrase</button>
+            <select id="hdScheme" style="max-width:190px;">
+              <option value="ml-dsa-65">ML-DSA-65 (m/pq/1/i)</option>
+              <option value="slh-dsa-128f">SLH-DSA-128f (m/pq/2/i)</option>
+              <option value="slh-dsa-128s">SLH-DSA-128s (m/pq/3/i)</option>
+            </select>
+            <input id="hdIndex" type="number" min="0" value="0" style="max-width:75px;" title="Account index" />
+            <button id="hdDeriveBtn" onclick="deriveFromPhrase()" disabled>Derive / Restore Account</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>Your Post-Quantum Accounts</span>
+            <span class="small muted" id="acctCount">0 accounts</span>
+          </h2>
+          <div class="form-row">
+            <input id="newAcctName" placeholder="Account label (e.g. main-lattice)" />
+            <select id="newAcctScheme">
+              <option value="ml-dsa-65">ML-DSA-65 · Lattice (~5 ms, 3.3 KB sig)</option>
+              <option value="slh-dsa-128f">SLH-DSA-128f · Hash Fast (~75 ms, 17.1 KB sig)</option>
+              <option value="slh-dsa-128s">SLH-DSA-128s · Hash Vault (~1.5 s, 7.9 KB sig)</option>
+            </select>
+            <button id="genBtn" onclick="generateAccount()" disabled>+ Generate in WASM</button>
+          </div>
+          <div id="accountsList" class="small muted">No local accounts yet. Generate an ML-DSA-65 or SLH-DSA keypair inside WebAssembly above.</div>
+        </div>
+      </div>
+
+      <!-- RIGHT: SIGN & BROADCAST + OFFLINE SIGNER -->
+      <div style="display:grid; gap:20px;">
+        <div class="card">
+          <h2>Sign &amp; Broadcast Transaction (Client-Side WASM)</h2>
+          <div class="form-row">
+            <select id="sendFromSelect" onchange="selectAccount(this.value)"></select>
+          </div>
+          <div class="form-row">
+            <input id="sendToAddr" placeholder="Recipient pq1... address (ML-DSA, SLH-DSA, or PQScript)" oninput="inspectRecipientAddr()" />
+          </div>
+          <div id="recipCheck" class="small muted" style="margin:-4px 0 10px;">Paste any pq1... address to inspect its post-quantum scheme.</div>
+          <div class="form-row">
+            <input id="sendAmt" type="number" step="0.1" value="5" placeholder="Amount PQC" />
+            <input id="sendFee" type="number" step="0.001" value="0.001" placeholder="Fee PQC" style="max-width:120px;" />
+            <button id="signSendBtn" onclick="signAndBroadcast()" disabled>Sign in WASM &amp; Broadcast</button>
+          </div>
+          <div id="txToast" class="toast"></div>
+          <pre id="txPreview" style="display:none;"></pre>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>Transaction History (Rosetta Indexer + SPV Proofs)</span>
+            <button class="secondary" style="padding:4px 9px; font-size:11px;" onclick="loadHistory()">Refresh History</button>
+          </h2>
+          <div id="historyBox" class="small muted">Select an account to view confirmed deposits/withdrawals and verify SHA3-256 SPV Merkle proofs.</div>
+        </div>
+
+        <div class="card">
+          <h2>Offline WASM Signer &amp; Verifier (Rosetta / Air-Gap Tool)</h2>
+          <div class="small muted" style="margin-bottom:8px;">
+            Sign any 32-byte hex <code>sighash</code> (e.g. from <code>/rosetta/construction/payloads</code>) or custom hex payload locally in WebAssembly without touching any server.
+          </div>
+          <div class="form-row">
+            <input id="offHash" value="1111111111111111111111111111111111111111111111111111111111111111" placeholder="32-byte hex sighash" />
+            <button id="offSignBtn" class="secondary" onclick="offlineSignAndVerify()" disabled>Sign &amp; Self-Verify</button>
+          </div>
+          <div id="offOut" class="small muted">Select an account and click Sign &amp; Self-Verify.</div>
+        </div>
+
+        <div class="card">
+          <h2>PQScript Contracts in WASM (HTLC Build &amp; Claim)</h2>
+          <div class="small muted" style="margin-bottom:8px;">
+            Build a SHA3-256 HTLC P2PQSH address and sign an HTLC claim/refund 100% client-side in WebAssembly (Protocol v4 BIP-143/341 sighash).
+          </div>
+          <div class="form-row">
+            <input id="htlcSecret" value="quantum-atomic-swap-2026" placeholder="HTLC preimage secret" />
+            <input id="htlcRefundH" type="number" value="20" placeholder="Refund height" style="max-width:120px;" />
+            <button id="htlcBuildBtn" class="secondary" onclick="buildHtlcInWasm()" disabled>Build HTLC</button>
+          </div>
+          <div class="form-row">
+            <input id="htlcClaimTo" placeholder="Claim destination pq1... (defaults to active account)" />
+            <input id="htlcClaimAmt" type="number" step="0.1" value="4.99" placeholder="Amount PQC" style="max-width:120px;" />
+            <button id="htlcClaimBtn" onclick="claimHtlcInWasm()" disabled>Claim HTLC in WASM</button>
+          </div>
+          <div id="htlcToast" class="toast"></div>
+          <pre id="htlcOut" style="display:none;"></pre>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const STORAGE_KEY = 'pqchain_encrypted_vault_v1';
+    const isFileProto = window.location.protocol === 'file:';
+    const isLocalNode = !isFileProto && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+    const rpcDefault = isLocalNode ? window.location.origin : 'http://127.0.0.1:8081';
+    $('rpcInput').value = rpcDefault;
+    if (isFileProto) {
+      $('linkLaunch').href = './index.html';
+      $('linkExplorer').href = 'http://127.0.0.1:8081/';
+    } else if (!isLocalNode) {
+      $('linkExplorer').href = '/whitepaper';
+      $('linkExplorer').textContent = 'Whitepaper';
+    }
+
+    let wasm = null;
+    let wasmMem = null;
+    let accounts = []; // [{ id, name, scheme, algorithm, security_family, address, pubkey_hash, public_key_hex, secret_key_hex, pk_bytes, sig_bytes, balance_quanta, utxos }]
+    let selectedId = null;
+
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+
+    function rpcBase() {
+      return ($('rpcInput').value.trim() || rpcDefault).replace(/\/+$/, '');
+    }
+
+    function showToast(id, msg, ok = true) {
+      const el = $(id);
+      el.textContent = msg;
+      el.className = `toast ${ok ? 'ok' : 'err'}`;
+    }
+
+    function schemeBadge(slug) {
+      if (slug === 'slh-dsa-128f') return '<span class="pill amber">SLH-DSA-128f · Hash</span>';
+      if (slug === 'slh-dsa-128s') return '<span class="pill purple">SLH-DSA-128s · Vault</span>';
+      return '<span class="pill ok">ML-DSA-65 · Lattice</span>';
+    }
+
+    // =========================================================================
+    // WASM Runtime Loader (zero bundler / zero wasm-bindgen)
+    // =========================================================================
+    async function loadWasm() {
+      const wasmUrl = isFileProto ? './pqchain_wallet.wasm' : '/wallet/pqchain_wallet.wasm';
+      const imports = {
+        env: {
+          pq_get_random_bytes(ptr, len) {
+            const view = new Uint8Array(wasmMem.buffer, ptr, len);
+            // crypto.getRandomValues supports up to 65,536 bytes per call.
+            for (let off = 0; off < len; off += 65536) {
+              crypto.getRandomValues(view.subarray(off, Math.min(len, off + 65536)));
+            }
+          },
+        },
+      };
+
+      const resp = await fetch(wasmUrl);
+      if (!resp.ok) throw new Error(`Failed to fetch ${wasmUrl} (HTTP ${resp.status})`);
+      const bytes = await resp.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes, imports);
+      wasm = instance.exports;
+      wasmMem = wasm.memory;
+      const kb = (bytes.byteLength / 1024).toFixed(1);
+      $('wasmStatus').textContent = `WASM Signer Ready (${kb} KB) · FIPS 204 ML-DSA-65 + FIPS 205 SLH-DSA-128f/128s`;
+      $('genBtn').disabled = false;
+      $('hdDeriveBtn').disabled = false;
+      $('signSendBtn').disabled = false;
+      $('offSignBtn').disabled = false;
+      $('htlcBuildBtn').disabled = false;
+      $('htlcClaimBtn').disabled = false;
+
+      if (localStorage.getItem(STORAGE_KEY)) {
+        $('vaultBadge').textContent = 'Encrypted Vault Found — Enter Passphrase to Unlock';
+        $('vaultBadge').className = 'pill amber';
+      }
+    }
+
+    function callWasm(fnName, payloadObj) {
+      if (!wasm) throw new Error('WASM module not loaded yet');
+      const inputBytes = enc.encode(JSON.stringify(payloadObj));
+      const ptr = wasm.pq_alloc(inputBytes.length);
+      const inView = new Uint8Array(wasmMem.buffer, ptr, inputBytes.length);
+      inView.set(inputBytes);
+      wasm[fnName](ptr, inputBytes.length);
+      // Zeroize WASM input buffer (may contain private keys/mnemonics) before freeing.
+      new Uint8Array(wasmMem.buffer, ptr, inputBytes.length).fill(0);
+      inputBytes.fill(0);
+      wasm.pq_dealloc(ptr, inputBytes.length);
+      const rPtr = wasm.pq_result_ptr();
+      const rLen = wasm.pq_result_len();
+      const rawJson = dec.decode(new Uint8Array(wasmMem.buffer, rPtr, rLen));
+      // Zeroize WASM internal result buffer immediately after reading.
+      if (wasm.pq_wipe_result) wasm.pq_wipe_result();
+      const out = JSON.parse(rawJson);
+      if (!out.ok) throw new Error(out.error || 'WASM call failed');
+      return out;
+    }
+
+    // =========================================================================
+    // WebCrypto AES-256-GCM + PBKDF2-SHA256 Encrypted Local Vault
+    // =========================================================================
+    async function deriveAesKey(passphrase, salt) {
+      const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    const toB64 = u8 => btoa(String.fromCharCode(...u8));
+    const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+    async function encryptVaultPayload(passphrase) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(passphrase, salt);
+      const clean = accounts.map(({ balance_quanta, utxos, ...rest }) => rest);
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(clean))));
+      return {
+        format: 'pqchain-wasm-vault-v1',
+        kdf: 'PBKDF2-SHA256-250000',
+        cipher: 'AES-256-GCM',
+        salt_b64: toB64(salt),
+        iv_b64: toB64(iv),
+        ciphertext_b64: toB64(ct),
+        saved_at_utc: new Date().toISOString(),
+      };
+    }
+
+    async function decryptVaultPayload(blob, passphrase) {
+      const key = await deriveAesKey(passphrase, fromB64(blob.salt_b64));
+      const pt = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: fromB64(blob.iv_b64) },
+        key,
+        fromB64(blob.ciphertext_b64)
+      );
+      return JSON.parse(dec.decode(new Uint8Array(pt)));
+    }
+
+    async function saveEncryptedVault() {
+      const pass = $('vaultPass').value;
+      if (pass.length < 6) return showToast('vaultToast', 'Use a passphrase of at least 6 characters', false);
+      try {
+        const encrypted = await encryptVaultPayload(pass);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(encrypted));
+        $('vaultBadge').textContent = `Encrypted & Saved (${accounts.length} keys)`;
+        $('vaultBadge').className = 'pill ok';
+        showToast('vaultToast', `Vault encrypted with AES-256-GCM and saved in browser localStorage.`);
+      } catch (e) {
+        showToast('vaultToast', e.message, false);
+      }
+    }
+
+    async function unlockVault() {
+      const pass = $('vaultPass').value;
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return showToast('vaultToast', 'No encrypted vault found in localStorage yet', false);
+      try {
+        accounts = await decryptVaultPayload(JSON.parse(raw), pass);
+        selectedId = accounts[0]?.id || null;
+        $('vaultBadge').textContent = `Unlocked (${accounts.length} keys)`;
+        $('vaultBadge').className = 'pill ok';
+        showToast('vaultToast', `Decrypted ${accounts.length} post-quantum account(s) into WASM session.`);
+        renderAccounts();
+        await refreshBalances();
+      } catch {
+        showToast('vaultToast', 'Decryption failed — wrong passphrase or corrupted vault', false);
+      }
+    }
+
+    function lockVault() {
+      // Overwrite in-memory key references before dropping them.
+      for (const a of accounts) {
+        a.secret_key_hex = '';
+        a.public_key_hex = '';
+      }
+      accounts = [];
+      selectedId = null;
+      $('vaultPass').value = '';
+      if ($('seedPhraseInput')) $('seedPhraseInput').value = '';
+      if (wasm && wasm.pq_wipe_result) wasm.pq_wipe_result();
+      $('vaultBadge').textContent = 'Locked (Keys Cleared From RAM)';
+      $('vaultBadge').className = 'pill amber';
+      renderAccounts();
+      showToast('vaultToast', 'In-memory private keys and WASM buffers zeroized.');
+    }
+
+    async function exportBackup() {
+      const pass = $('vaultPass').value;
+      if (pass.length < 6) return showToast('vaultToast', 'Enter passphrase (min 6 chars) to encrypt backup file', false);
+      try {
+        const encrypted = await encryptVaultPayload(pass);
+        const blob = new Blob([JSON.stringify(encrypted, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `pqchain-vault-${Date.now()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('vaultToast', 'Downloaded AES-256-GCM encrypted backup file.');
+      } catch (e) {
+        showToast('vaultToast', e.message, false);
+      }
+    }
+
+    async function importBackup(evt) {
+      const file = evt.target.files[0];
+      if (!file) return;
+      const pass = $('vaultPass').value;
+      if (!pass) return showToast('vaultToast', 'Enter the backup passphrase first before importing', false);
+      try {
+        const blob = JSON.parse(await file.text());
+        accounts = await decryptVaultPayload(blob, pass);
+        selectedId = accounts[0]?.id || null;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(blob));
+        $('vaultBadge').textContent = `Imported (${accounts.length} keys)`;
+        $('vaultBadge').className = 'pill ok';
+        showToast('vaultToast', `Imported and decrypted ${accounts.length} account(s).`);
+        renderAccounts();
+        await refreshBalances();
+      } catch {
+        showToast('vaultToast', 'Failed to decrypt backup — check passphrase and file', false);
+      }
+    }
+
+    // =========================================================================
+    // Account Generation, Node Balance Sync & Client-Side TX Signing
+    // =========================================================================
+    function generateAccount() {
+      const scheme = $('newAcctScheme').value;
+      const name = $('newAcctName').value.trim() || `${scheme}-${accounts.length + 1}`;
+      try {
+        const t0 = performance.now();
+        const k = callWasm('pq_keygen', { scheme });
+        const dt = (performance.now() - t0).toFixed(1);
+        const acct = {
+          id: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+          name,
+          scheme: k.scheme,
+          algorithm: k.algorithm,
+          security_family: k.security_family,
+          address: k.address,
+          pubkey_hash: k.pubkey_hash,
+          public_key_hex: k.public_key_hex,
+          secret_key_hex: k.secret_key_hex,
+          pk_bytes: k.pk_bytes,
+          sig_bytes: k.sig_bytes,
+          balance_quanta: 0,
+          utxos: [],
+        };
+        accounts.push(acct);
+        selectedId = acct.id;
+        $('newAcctName').value = '';
+        renderAccounts();
+        showToast('vaultToast', `Generated ${k.algorithm} keypair in WASM in ${dt} ms! Remember to Encrypt & Save your vault.`);
+        refreshBalances();
+      } catch (e) {
+        showToast('vaultToast', e.message, false);
+      }
+    }
+
+    // Standard BIP-39 2048-word English mnemonic + SHA-256 checksum generated inside WASM via CSPRNG.
+    function generate24Words() {
+      try {
+        const res = callWasm('pq_generate_mnemonic', { words: 24 });
+        $('seedPhraseInput').value = res.mnemonic;
+        showToast('vaultToast', 'Generated standard BIP-39 24-word English mnemonic (2048-word list + SHA-256 checksum). Write it down offline!');
+      } catch (e) {
+        showToast('vaultToast', e.message, false);
+      }
+    }
+
+    function deriveFromPhrase() {
+      const phrase = $('seedPhraseInput').value.trim();
+      const scheme = $('hdScheme').value;
+      const idx = parseInt($('hdIndex').value || '0', 10);
+      if (!phrase) return showToast('vaultToast', 'Generate or paste a 24-word recovery phrase first', false);
+      try {
+        const t0 = performance.now();
+        const k = callWasm('pq_derive_from_seed', { seed_phrase: phrase, scheme, account_index: idx });
+        const dt = (performance.now() - t0).toFixed(1);
+        const existing = accounts.find(a => a.address === k.address);
+        if (existing) {
+          selectedId = existing.id;
+          renderAccounts();
+          loadHistory();
+          showToast('vaultToast', `Account ${k.derivation_path} already loaded (${k.address.slice(0, 20)}...).`);
+          return;
+        }
+        const acct = {
+          id: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+          name: `hd-${k.scheme}#${idx}`,
+          derivation_path: k.derivation_path,
+          scheme: k.scheme,
+          algorithm: k.algorithm,
+          security_family: k.security_family,
+          address: k.address,
+          pubkey_hash: k.pubkey_hash,
+          public_key_hex: k.public_key_hex,
+          secret_key_hex: k.secret_key_hex,
+          pk_bytes: k.pk_bytes,
+          sig_bytes: k.sig_bytes,
+          balance_quanta: 0,
+          utxos: [],
+        };
+        accounts.push(acct);
+        selectedId = acct.id;
+        renderAccounts();
+        showToast('vaultToast', `Deterministically derived ${k.derivation_path} (${k.algorithm}) in ${dt} ms!`);
+        refreshBalances();
+      } catch (e) {
+        showToast('vaultToast', e.message, false);
+      }
+    }
+
+    let recipTimer = null;
+    function inspectRecipientAddr() {
+      clearTimeout(recipTimer);
+      const addr = $('sendToAddr').value.trim();
+      if (!addr) {
+        $('recipCheck').innerHTML = 'Paste any pq1... address to inspect its post-quantum scheme.';
+        return;
+      }
+      recipTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`${rpcBase()}/rosetta/call`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              network_identifier: { blockchain: 'pqchain', network: 'testnet' },
+              method: 'validate_address',
+              parameters: { address: addr },
+            }),
+          });
+          const d = await res.json();
+          if (d.result?.valid) {
+            $('recipCheck').innerHTML = `<span style="color:var(--ok);">✓ Valid ${d.result.algorithm} (${d.result.security_family})</span>`;
+          } else {
+            $('recipCheck').innerHTML = `<span style="color:var(--err);">✗ ${d.result?.error || 'Invalid pq1 address'}</span>`;
+          }
+        } catch {
+          $('recipCheck').innerHTML = '<span class="muted">Node offline — recipient address will still be validated inside WASM before signing.</span>';
+        }
+      }, 250);
+    }
+
+    async function loadHistory() {
+      const acct = accounts.find(a => a.id === selectedId);
+      if (!acct) {
+        $('historyBox').innerHTML = '<span class="muted">Select an account to view confirmed history.</span>';
+        return;
+      }
+      try {
+        const res = await fetch(`${rpcBase()}/rosetta/search/transactions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            network_identifier: { blockchain: 'pqchain', network: 'testnet' },
+            account_identifier: { address: acct.address },
+            limit: 15,
+          }),
+        });
+        const d = await res.json();
+        const txs = d.transactions || [];
+        if (txs.length === 0) {
+          $('historyBox').innerHTML = '<span class="muted">No confirmed transactions for this address yet.</span>';
+          return;
+        }
+        $('historyBox').innerHTML = txs.map(item => {
+          const h = item.block_identifier.index;
+          const txid = item.transaction.transaction_identifier.hash;
+          let delta = 0;
+          for (const op of item.transaction.operations || []) {
+            if (op.account?.address === acct.address && op.amount?.value) {
+              delta += Number(op.amount.value);
+            }
+          }
+          const sign = delta >= 0 ? '+' : '';
+          const col = delta >= 0 ? 'var(--ok)' : 'var(--warn)';
+          return `
+            <div class="acct-card mono" style="margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div><strong>Block #${h}</strong> · ${txid.slice(0, 14)}…</div>
+                <span style="color:${col}; font-weight:700;">${sign}${(delta / 1e8).toFixed(4)} PQC</span>
+              </div>
+              <div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
+                <span class="muted small" id="spv-res-${txid.slice(0, 10)}">Confirmed on-chain</span>
+                <button class="secondary" style="padding:3px 8px; font-size:11px;" onclick="verifyTxSpv('${txid}')">Verify SPV Proof</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch {
+        $('historyBox').innerHTML = '<span class="muted">Connect a live PQChain node to query Rosetta transaction history.</span>';
+      }
+    }
+
+    async function verifyTxSpv(txid) {
+      const el = $(`spv-res-${txid.slice(0, 10)}`);
+      try {
+        const proof = await (await fetch(`${rpcBase()}/api/spv/proof/${txid}`)).json();
+        const ver = await (await fetch(`${rpcBase()}/api/spv/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(proof),
+        })).json();
+        if (ver.valid) {
+          el.innerHTML = `<span style="color:var(--ok);">✓ SPV Valid (${ver.proof_size_bytes} B, ${ver.proof_steps} SHA3 hops)</span>`;
+        } else {
+          el.innerHTML = `<span style="color:var(--err);">✗ SPV Invalid</span>`;
+        }
+      } catch (e) {
+        el.innerHTML = `<span style="color:var(--err);">${e.message}</span>`;
+      }
+    }
+
+    function selectAccount(id) {
+      selectedId = id;
+      renderAccounts();
+      loadHistory();
+    }
+
+    async function mineToAccount(addr) {
+      try {
+        showToast('txToast', `Requesting node to mine 1 block to ${addr.slice(0, 18)}...`);
+        const res = await fetch(`${rpcBase()}/api/mine`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ address: addr, blocks: 1, memo: 'mined for WASM browser wallet' }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        showToast('txToast', `Mined block #${data.blocks[0].height}! Balance refreshed.`);
+        await refreshBalances();
+      } catch (e) {
+        showToast('txToast', e.message, false);
+      }
+    }
+
+    async function refreshBalances() {
+      for (const a of accounts) {
+        try {
+          const res = await fetch(`${rpcBase()}/api/address/${a.address}`);
+          if (res.ok) {
+            const d = await res.json();
+            a.balance_quanta = d.balance_quanta || 0;
+            a.utxos = d.utxos || [];
+          }
+        } catch {}
+      }
+      renderAccounts();
+      await loadHistory();
+    }
+
+    function renderAccounts() {
+      $('acctCount').textContent = `${accounts.length} account(s)`;
+      if (accounts.length === 0) {
+        $('accountsList').innerHTML = '<div class="muted">No local accounts unlocked. Generate a new ML-DSA-65 or SLH-DSA keypair above, or unlock a saved vault.</div>';
+        $('sendFromSelect').innerHTML = '<option value="">No accounts unlocked</option>';
+        return;
+      }
+      $('accountsList').innerHTML = accounts.map(a => `
+        <div class="acct-card ${a.id === selectedId ? 'selected' : ''}" onclick="selectAccount('${a.id}')">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <strong>${a.name}</strong> ${schemeBadge(a.scheme)}
+            </div>
+            <div class="mono" style="color:var(--ok); font-weight:700;">${(a.balance_quanta / 1e8).toFixed(4)} PQC</div>
+          </div>
+          <div class="addr mono" title="Click to copy address" onclick="event.stopPropagation(); navigator.clipboard?.writeText('${a.address}'); showToast('vaultToast','Copied ${a.address}');">
+            ${a.address}
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; gap:8px; flex-wrap:wrap;">
+            <span class="small muted mono">pk ${a.pk_bytes}B · sig ${a.sig_bytes}B · ${(a.utxos || []).length} UTXO</span>
+            <button class="secondary" style="padding:4px 9px; font-size:11px;" onclick="event.stopPropagation(); mineToAccount('${a.address}')">Mine 1 Testnet Block Here</button>
+          </div>
+        </div>
+      `).join('');
+
+      $('sendFromSelect').innerHTML = accounts.map(a =>
+        `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.name} [${a.scheme}] — ${(a.balance_quanta / 1e8).toFixed(4)} PQC</option>`
+      ).join('');
+    }
+
+    async function signAndBroadcast() {
+      const acct = accounts.find(a => a.id === selectedId);
+      const toAddr = $('sendToAddr').value.trim();
+      const amtPqc = parseFloat($('sendAmt').value);
+      const feePqc = parseFloat($('sendFee').value || '0.001');
+      if (!acct) return showToast('txToast', 'Generate or unlock an account first', false);
+      if (!toAddr) return showToast('txToast', 'Enter a recipient pq1... address', false);
+      if (!Number.isFinite(amtPqc) || amtPqc <= 0) return showToast('txToast', 'Enter a positive PQC amount', false);
+
+      try {
+        await refreshBalances();
+        const t0 = performance.now();
+        const signed = callWasm('pq_build_and_sign_tx', {
+          scheme: acct.scheme,
+          public_key_hex: acct.public_key_hex,
+          secret_key_hex: acct.secret_key_hex,
+          utxos: acct.utxos,
+          to_address: toAddr,
+          amount_quanta: Math.round(amtPqc * 1e8),
+          fee_quanta: Math.round(feePqc * 1e8),
+        });
+        const signMs = (performance.now() - t0).toFixed(1);
+
+        const preview = $('txPreview');
+        preview.style.display = 'block';
+        preview.textContent = `Signed locally in WASM in ${signMs} ms (${signed.inputs_signed} ${acct.scheme} input(s), secret key NEVER left browser).\nBroadcasting raw signed TX to ${rpcBase()}/api/tx...`;
+
+        const res = await fetch(`${rpcBase()}/api/tx`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(signed.transaction),
+        });
+        const resp = await res.json();
+        if (!res.ok) throw new Error(resp.error || `HTTP ${res.status}`);
+
+        showToast('txToast', `Signed in WASM (${signMs} ms) & broadcast! TXID: ${resp.txid}`);
+        preview.textContent = JSON.stringify({ txid: resp.txid, signed_in_wasm_ms: Number(signMs), scheme: acct.scheme, status: resp.status }, null, 2);
+      } catch (e) {
+        showToast('txToast', e.message, false);
+      }
+    }
+
+    function offlineSignAndVerify() {
+      const acct = accounts.find(a => a.id === selectedId);
+      const hashHex = $('offHash').value.trim();
+      if (!acct) return $('offOut').innerHTML = '<span style="color:var(--err);">Generate or unlock an account first.</span>';
+      try {
+        const t0 = performance.now();
+        const s = callWasm('pq_sign_sighash', {
+          scheme: acct.scheme,
+          secret_key_hex: acct.secret_key_hex,
+          sighash_hex: hashHex,
+        });
+        const signMs = (performance.now() - t0).toFixed(1);
+        const t1 = performance.now();
+        const v = callWasm('pq_verify', {
+          scheme: acct.scheme,
+          public_key_hex: acct.public_key_hex,
+          message_hex: hashHex,
+          signature_hex: s.signature_hex,
+        });
+        const verMs = (performance.now() - t1).toFixed(1);
+        $('offOut').innerHTML = `
+          <div class="mono small" style="color:var(--ok);">
+            ✓ Verified=${v.valid} (${acct.algorithm}) · Sign ${signMs} ms · Verify ${verMs} ms · ${s.sig_bytes.toLocaleString()} B
+          </div>
+          <pre>${s.signature_hex.slice(0, 140)}... (${s.signature_hex.length} hex chars)</pre>
+        `;
+      } catch (e) {
+        $('offOut').innerHTML = `<span style="color:var(--err);" class="mono">${e.message}</span>`;
+      }
+    }
+
+    let activeHtlcContract = null;
+
+    function buildHtlcInWasm() {
+      const acct = accounts.find(a => a.id === selectedId);
+      if (!acct) return showToast('htlcToast', 'Select or generate a local account first', false);
+      const secret = $('htlcSecret').value;
+      const refundHeight = parseInt($('htlcRefundH').value || '20', 10);
+      try {
+        const res = callWasm('pq_build_htlc_script', {
+          secret,
+          recipient_scheme: acct.scheme,
+          recipient_public_key_hex: acct.public_key_hex,
+          refund_height: refundHeight,
+          sender_scheme: acct.scheme,
+          sender_public_key_hex: acct.public_key_hex,
+        });
+        activeHtlcContract = res;
+        $('htlcOut').style.display = 'block';
+        $('htlcOut').textContent = JSON.stringify({
+          contract_address: res.address,
+          script_hash: res.script_hash,
+          secret_hash: res.secret_hash,
+        }, null, 2);
+        showToast('htlcToast', `Built HTLC contract ${res.address} in WASM! Fund it, then click Claim HTLC.`);
+      } catch (e) {
+        showToast('htlcToast', e.message, false);
+      }
+    }
+
+    async function claimHtlcInWasm() {
+      const acct = accounts.find(a => a.id === selectedId);
+      if (!acct) return showToast('htlcToast', 'Select your recipient account first', false);
+      if (!activeHtlcContract) return showToast('htlcToast', 'Build an HTLC contract first', false);
+      const toAddr = $('htlcClaimTo').value.trim() || acct.address;
+      const amtPqc = parseFloat($('htlcClaimAmt').value || '0');
+      const secret = $('htlcSecret').value;
+      try {
+        const infoRes = await fetch(`${rpcBase()}/api/address/${activeHtlcContract.address}`);
+        const info = await infoRes.json();
+        if (!info.utxos || info.utxos.length === 0) {
+          throw new Error(`No confirmed UTXOs found at HTLC contract ${activeHtlcContract.address}`);
+        }
+        const signed = callWasm('pq_build_and_sign_script_tx', {
+          mode: 'htlc_claim',
+          redeem_script: activeHtlcContract.redeem_script,
+          signers: [{ index: 0, scheme: acct.scheme, secret_key_hex: acct.secret_key_hex }],
+          preimage: secret,
+          lock_time: 0,
+          utxos: info.utxos,
+          to_address: toAddr,
+          amount_quanta: Math.round(amtPqc * 1e8),
+          fee_quanta: 100000,
+        });
+        const txRes = await fetch(`${rpcBase()}/api/tx`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(signed.transaction),
+        });
+        const txJson = await txRes.json();
+        if (!txRes.ok) throw new Error(txJson.error || `HTTP ${txRes.status}`);
+        showToast('htlcToast', `Claimed HTLC client-side in WASM! TXID: ${txJson.txid}`);
+        $('htlcOut').textContent = JSON.stringify(txJson, null, 2);
+      } catch (e) {
+        showToast('htlcToast', e.message, false);
+      }
+    }
+
+    loadWasm().catch(e => {
+      $('wasmStatus').textContent = `WASM load error: ${e.message}`;
+    });
+  </script>
+</body>
+</html>

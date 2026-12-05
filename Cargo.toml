@@ -1,0 +1,39 @@
+[package]
+name = "pqchain"
+version = "0.1.0"
+edition = "2024"
+description = "Post-Quantum UTXO Proof-of-Work Blockchain using ML-DSA-65 (FIPS 204), ML-KEM-768 (FIPS 203), SHA3-256, and BLAKE3"
+
+[dependencies]
+# Post-quantum cryptography (pure Rust, NIST FIPS 204, FIPS 205 & FIPS 203)
+fips204 = "0.4"
+fips205 = "0.4"
+fips203 = "0.4"
+
+# Quantum-resistant 256-bit hashing, KDF & authenticated encryption
+sha3 = "0.10"
+blake3 = { version = "1.5", features = ["pure"] }
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+zeroize = "1.8"
+rand_core = { version = "0.6", features = ["getrandom"] }
+
+# Embedded pure-Rust ACID key-value storage (P3.1)
+redb = "2.4"
+
+# Serialization & encoding
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+hex = "0.4"
+bech32 = "0.11"
+
+# Async runtime, HTTP RPC / Block Explorer, and CLI
+tokio = { version = "1.44", features = ["full"] }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+clap = { version = "4.5", features = ["derive"] }
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+chrono = { version = "0.4", features = ["serde"] }

@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PQChain v2 — Crypto-Agile Post-Quantum Explorer</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0f172a;
+      --panel-2: #16213a;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #a855f7;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #111c36 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 18px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-weight: 800; color: #050811;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.35);
+    }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+    .brand small { color: var(--muted); font-size: 12px; display: block; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.1);
+      color: var(--accent);
+    }
+    .badge.ok { border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.12); color: var(--ok); }
+    .badge.amber { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.14); color: #fbbf24; }
+    .badge.purple { border-color: rgba(168, 85, 247, 0.4); background: rgba(168, 85, 247, 0.12); color: #c084fc; }
+
+    main { max-width: 1380px; margin: 0 auto; padding: 24px 28px 60px; display: grid; gap: 20px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .stat-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; }
+    .stat-value { font-size: 24px; font-weight: 700; margin-top: 4px; font-family: var(--mono); }
+    .stat-sub { color: var(--muted); font-size: 12px; margin-top: 4px; font-family: var(--mono); word-break: break-all; }
+
+    .grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
+    @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    h2 { margin: 0 0 12px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .small { font-size: 12px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    tr.clickable { cursor: pointer; transition: background 0.15s; }
+    tr.clickable:hover { background: var(--panel-2); }
+
+    .form-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    input, select {
+      background: #090f1f;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: var(--mono);
+      flex: 1;
+      min-width: 120px;
+    }
+    button {
+      background: linear-gradient(135deg, var(--accent), #0284c7);
+      color: #04101d;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button:disabled { opacity: 0.55; cursor: wait; }
+
+    .toast {
+      margin-top: 8px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      display: none;
+      word-break: break-all;
+    }
+    .toast.ok { display: block; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+    .toast.err { display: block; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+
+    .pill {
+      display: inline-block; padding: 2px 7px; border-radius: 6px;
+      font-size: 11px; font-family: var(--mono);
+      background: rgba(56, 189, 248, 0.12); color: var(--accent);
+    }
+    .pill.lattice { background: rgba(16, 185, 129, 0.14); color: #34d399; }
+    .pill.hashfast { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .pill.hashvault { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
+
+    .detail-box {
+      background: #080d1a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+    .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin-bottom: 10px; }
+    .kv div:nth-child(odd) { color: var(--muted); }
+    .kv div:nth-child(even) { font-family: var(--mono); word-break: break-all; }
+    .tx-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-top: 8px;
+      background: var(--panel);
+    }
+    .scheme-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 8px; }
+    @media (max-width: 920px) { .scheme-bar { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 560px) { .scheme-bar { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">PQ</div>
+      <div>
+        <h1>PQChain v2 — Crypto-Agile Explorer</h1>
+        <small id="nodeMeta">Connecting to local post-quantum node...</small>
+      </div>
+    </div>
+    <div class="badges">
+      <a class="badge" href="/launch" style="text-decoration:none;">Launch Site</a>
+      <a class="badge" href="/wallet" style="text-decoration:none;">WASM Wallet</a>
+      <a class="badge" href="/whitepaper" style="text-decoration:none;">Whitepaper</a>
+      <span class="badge ok">ML-DSA-65 (FIPS 204)</span>
+      <span class="badge amber">SLH-DSA (FIPS 205)</span>
+      <span class="badge purple">ML-KEM-768 P2P</span>
+      <span class="badge">PQScript VM + SPV</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="stats">
+      <div class="card">
+        <div class="stat-label">Chain Height</div>
+        <div class="stat-value" id="stHeight">—</div>
+        <div class="stat-sub" id="stTip">Tip: —</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">PoW Difficulty</div>
+        <div class="stat-value" id="stDiff">—</div>
+        <div class="stat-sub" id="stWork">Cumulative work: —</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Circulating Supply</div>
+        <div class="stat-value" id="stSupply">—</div>
+        <div class="stat-sub" id="stUtxos">UTXOs: —</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Mempool / Peers</div>
+        <div class="stat-value" id="stMempoolPeers">—</div>
+        <div class="stat-sub" id="stPruned">Pruned blocks: 0 (0 B saved)</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>Crypto-Agility UTXO Distribution (Defense-in-Depth Across Hardness Families)</span>
+        <span class="small muted">Versioned Bech32m pq1 addresses bind every UTXO to its signature scheme</span>
+      </h2>
+      <div id="schemeDistribution" class="scheme-bar"></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>
+          <span>Recent Blocks (click to inspect)</span>
+          <button class="secondary" onclick="refreshAll()">Refresh</button>
+        </h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Height</th>
+                <th>PoW Hash (BLAKE3)</th>
+                <th>Txs</th>
+                <th>Diff</th>
+                <th>Size</th>
+              </tr>
+            </thead>
+            <tbody id="blocksBody"></tbody>
+          </table>
+        </div>
+        <div id="blockDetail" class="detail-box" style="display:none;"></div>
+      </div>
+
+      <div style="display:grid; gap:20px; align-content:start;">
+        <div class="card">
+          <h2>Crypto-Agile PQ Wallets &amp; Mining</h2>
+          <div class="form-row">
+            <input id="newWalletName" placeholder="wallet name (e.g. vault)" />
+            <select id="newWalletScheme">
+              <option value="ml-dsa-65">ML-DSA-65 · Lattice (FIPS 204, 3.3KB)</option>
+              <option value="slh-dsa-128f">SLH-DSA-128f · Hash Fast (FIPS 205, 17KB)</option>
+              <option value="slh-dsa-128s">SLH-DSA-128s · Hash Vault (FIPS 205, 7.8KB)</option>
+            </select>
+            <button onclick="createWallet()">+ New Wallet</button>
+          </div>
+          <div id="walletsList" class="small" style="margin-bottom:12px;"></div>
+
+          <div class="form-row">
+            <select id="mineTarget"></select>
+            <input id="mineCount" type="number" value="1" min="1" max="10" style="max-width:75px;" />
+            <button onclick="mineBlocks()">Mine Block(s)</button>
+          </div>
+
+          <h2 style="margin-top:14px;">Cross-Scheme Post-Quantum Transfer</h2>
+          <div class="form-row">
+            <select id="sendFrom"></select>
+            <input id="sendTo" placeholder="Any pq1... address (ML-DSA or SLH-DSA)" />
+          </div>
+          <div class="form-row">
+            <input id="sendAmount" type="number" step="0.1" value="5" placeholder="Amount PQC" />
+            <input id="sendFee" type="number" step="0.001" value="0.001" placeholder="Fee PQC" style="max-width:120px;" />
+            <button onclick="sendTx()">Sign &amp; Broadcast</button>
+          </div>
+          <div id="actionToast" class="toast"></div>
+        </div>
+
+        <div class="card">
+          <h2>Pending Mempool (<span id="mempoolCount">0</span>)</h2>
+          <div id="mempoolBox" class="small muted">No unconfirmed transactions.</div>
+        </div>
+
+        <div class="card">
+          <h2>PQScript Smart Contract Workbench (P2PQSH v0x04)</h2>
+          <div class="form-row">
+            <select id="contractKind" onchange="renderContractForm()">
+              <option value="multisig">Cross-Family PQ Multisig (M-of-N)</option>
+              <option value="timelock">CLTV Height Timelock Vault</option>
+              <option value="htlc">SHA3-256 HTLC (Atomic Swap)</option>
+            </select>
+            <button onclick="buildContract()">Build Contract</button>
+          </div>
+          <div id="contractParams" class="form-row"></div>
+          <div id="contractOut" class="small muted">Build a post-quantum Multisig, Timelock, or SHA3-256 HTLC to get its pq1... P2PQSH address and opcode disassembly.</div>
+        </div>
+
+        <div class="card">
+          <h2>Witness Pruning &amp; SPV Light-Client Verifier</h2>
+          <div class="form-row">
+            <input id="pruneKeep" type="number" value="2" min="0" max="100" style="max-width:110px;" title="Recent blocks to keep unpruned" />
+            <button class="secondary" onclick="pruneWitnesses()">Prune Historical PQ Witnesses</button>
+          </div>
+          <div id="pruneOut" class="small muted" style="margin-bottom:12px;">Strips 3.3 KB–17 KB historical signatures while preserving full SHA3-256 SPV proofs.</div>
+
+          <div class="form-row">
+            <input id="spvTxid" placeholder="Confirmed txid hex (or click SPV Proof on any block tx)" />
+            <button onclick="verifySpv()">Verify SPV Proof</button>
+          </div>
+          <div id="spvOut" class="small muted">Verifies BLAKE3 header PoW + domain-separated SHA3-256 Merkle inclusion path.</div>
+        </div>
+
+        <div class="card">
+          <h2>Connected P2P Peers (ML-KEM-768 Encrypted)</h2>
+          <div class="form-row">
+            <input id="peerAddr" placeholder="127.0.0.1:19002" />
+            <button class="secondary" onclick="connectPeer()">Connect Peer</button>
+          </div>
+          <div id="peersBox" class="small muted">No connected peers yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>
+          <span>Live Multi-Scheme PQ Crypto Benchmarks</span>
+          <button class="secondary" id="benchBtn" onclick="runBench()">Run All-Scheme Benchmark</button>
+        </h2>
+        <div id="benchBox" class="small muted">Click "Run All-Scheme Benchmark" to compare ML-DSA-65 (FIPS 204), SLH-DSA-128f/128s (FIPS 205), ML-KEM-768 (FIPS 203), and BLAKE3 on this CPU.</div>
+      </div>
+
+      <div class="card">
+        <h2>Why Crypto-Agility Matters (Lattice + Hash-Based)</h2>
+        <table>
+          <thead>
+            <tr><th>Address Ver</th><th>Algorithm</th><th>Hardness Family</th><th>PK / Sig Size</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">0x01</td>
+              <td class="mono" style="color:#34d399;">ML-DSA-65 (FIPS 204)</td>
+              <td class="small">Module-Lattice (fast daily txs)</td>
+              <td class="mono">1,952 B / 3,309 B</td>
+            </tr>
+            <tr>
+              <td class="mono">0x02</td>
+              <td class="mono" style="color:#fbbf24;">SLH-DSA-128f (FIPS 205)</td>
+              <td class="small">Stateless Hash-Based (fast fallback)</td>
+              <td class="mono">32 B / 17,088 B</td>
+            </tr>
+            <tr>
+              <td class="mono">0x03</td>
+              <td class="mono" style="color:#d8b4fe;">SLH-DSA-128s (FIPS 205)</td>
+              <td class="small">Stateless Hash-Based (compact vault)</td>
+              <td class="mono">32 B / 7,856 B</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const shortHex = (h, n = 14) => h ? `${h.slice(0, n)}…${h.slice(-6)}` : '—';
+    const formatPqc = q => `${(q / 1e8).toFixed(4)} PQC`;
+
+    function schemePill(slug) {
+      if (slug === 'slh-dsa-128f') return '<span class="pill hashfast">SLH-DSA-128f · Hash</span>';
+      if (slug === 'slh-dsa-128s') return '<span class="pill hashvault">SLH-DSA-128s · Vault</span>';
+      if (slug === 'pq-script') return '<span class="pill">PQScript · P2PQSH</span>';
+      return '<span class="pill lattice">ML-DSA-65 · Lattice</span>';
+    }
+
+    function toast(msg, ok = true) {
+      const el = $('actionToast');
+      el.textContent = msg;
+      el.className = `toast ${ok ? 'ok' : 'err'}`;
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function refreshAll() {
+      try {
+        const [status, blocks, mempool, peers, wallets] = await Promise.all([
+          api('/api/status'),
+          api('/api/blocks?limit=25'),
+          api('/api/mempool'),
+          api('/api/peers'),
+          api('/api/wallets'),
+        ]);
+
+        $('nodeMeta').textContent = `${status.node_id} · Protocol v${status.chain.protocol_version} · P2P ${status.p2p_addr} · RPC ${status.rpc_addr}`;
+        $('stHeight').textContent = status.chain.height;
+        $('stTip').textContent = `Tip: ${shortHex(status.chain.tip_hash, 18)}`;
+        $('stDiff').textContent = `${status.chain.next_difficulty_bits} bits`;
+        $('stWork').textContent = `Cumulative work: ${status.chain.total_work}`;
+        $('stSupply').textContent = status.total_supply_formatted;
+        $('stUtxos').textContent = `UTXOs: ${status.chain.utxo_count} · Total Txs: ${status.chain.total_transactions}`;
+        $('stMempoolPeers').textContent = `${status.chain.mempool_size} / ${status.peer_count}`;
+        $('stPruned').textContent = `Pruned blocks: ${status.chain.pruned_blocks_count} (${(status.chain.total_witness_bytes_saved || 0).toLocaleString()} B saved)`;
+
+        $('schemeDistribution').innerHTML = (status.chain.utxos_by_scheme || []).map(s => `
+          <div class="tx-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong class="mono small">${s.display_name}</strong>
+              <span class="pill">${s.utxo_count} UTXO</span>
+            </div>
+            <div class="mono" style="font-size:17px; margin-top:6px; color:var(--ok);">${formatPqc(s.total_quanta)}</div>
+            <div class="muted small">${s.family}</div>
+          </div>
+        `).join('');
+
+        $('blocksBody').innerHTML = blocks.map(b => `
+          <tr class="clickable" onclick="inspectBlock(${b.height})">
+            <td class="mono"><strong>#${b.height}</strong></td>
+            <td class="mono">${shortHex(b.hash, 16)}</td>
+            <td class="mono">${b.tx_count}</td>
+            <td class="mono">${b.difficulty_bits}b</td>
+            <td class="mono">${b.size_bytes.toLocaleString()} B ${b.witness_pruned ? '<span class="pill hashvault">PRUNED</span>' : ''}</td>
+          </tr>
+        `).join('');
+
+        $('mempoolCount').textContent = mempool.length;
+        $('mempoolBox').innerHTML = mempool.length === 0
+          ? '<span class="muted">No unconfirmed transactions.</span>'
+          : mempool.map(tx => `
+              <div class="tx-card mono">
+                <div>
+                  <strong>${shortHex(tx.txid, 18)}</strong>
+                  ${tx.inputs.length ? schemePill(tx.inputs[0].scheme_slug) : ''}
+                  <span class="pill">${tx.size_bytes.toLocaleString()} B</span>
+                </div>
+                <div class="muted" style="margin-top:4px;">${tx.inputs.length} in → ${tx.outputs.map(o => `${o.amount_formatted} to ${shortHex(o.recipient_address, 14)} (${o.scheme_slug})`).join(', ')}</div>
+              </div>
+            `).join('');
+
+        $('peersBox').innerHTML = peers.length === 0
+          ? '<span class="muted">No connected peers yet.</span>'
+          : peers.map(p => `
+              <div class="tx-card mono">
+                <div><strong>${p.peer_id}</strong> (${p.remote_addr}) <span class="pill">height ${p.height}</span></div>
+                <div style="color:var(--ok); margin-top:3px;">🔒 ${p.transport_security}</div>
+              </div>
+            `).join('');
+
+        const prevMine = $('mineTarget').value;
+        const prevFrom = $('sendFrom').value;
+        $('walletsList').innerHTML = wallets.length === 0
+          ? '<div class="muted">Create ML-DSA-65 and SLH-DSA wallets above to test cross-scheme transfers.</div>'
+          : wallets.map(w => `
+              <div class="tx-card mono" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <div>
+                  <strong>${w.name}</strong> ${schemePill(w.scheme_slug)} · <span style="color:var(--ok);">${w.balance_formatted}</span>
+                  <div class="muted" style="font-size:11px; cursor:pointer; margin-top:2px;" title="Click to copy to Send To" onclick="document.getElementById('sendTo').value='${w.address}'">${w.address}</div>
+                </div>
+                <span class="pill">${w.utxo_count} UTXO</span>
+              </div>
+            `).join('');
+
+        $('mineTarget').innerHTML = wallets.map(w => `<option value="${w.address}">${w.name} [${w.scheme_slug}]</option>`).join('');
+        $('sendFrom').innerHTML = wallets.map(w => `<option value="${w.name}">${w.name} [${w.scheme_slug}] (${w.balance_formatted})</option>`).join('');
+        if (prevMine) $('mineTarget').value = prevMine;
+        if (prevFrom) $('sendFrom').value = prevFrom;
+      } catch (e) {
+        $('nodeMeta').textContent = `Node error: ${e.message}`;
+      }
+    }
+
+    async function inspectBlock(height) {
+      try {
+        const d = await api(`/api/blocks/${height}`);
+        const s = d.summary;
+        const box = $('blockDetail');
+        box.style.display = 'block';
+        box.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong>Block #${s.height} Detail</strong>
+            <button class="secondary" onclick="document.getElementById('blockDetail').style.display='none'">Close</button>
+          </div>
+          <div class="kv">
+            <div>PoW Hash (BLAKE3)</div><div>${s.hash}</div>
+            <div>Previous Hash</div><div>${s.prev_hash}</div>
+            <div>Merkle Root (SHA3)</div><div>${s.merkle_root}</div>
+            <div>Witness Root (PQ Sigs)</div><div>${s.witness_root}</div>
+            <div>Nonce / Difficulty</div><div>${s.nonce} / ${s.difficulty_bits} leading zero bits</div>
+            <div>Size / Memo</div><div>${s.size_bytes.toLocaleString()} bytes · ${s.coinbase_memo || '—'}</div>
+          </div>
+          <strong>Transactions (${d.transactions.length})</strong>
+          ${d.transactions.map(tx => `
+            <div class="tx-card mono">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div>
+                  <span class="pill">${tx.is_coinbase ? 'COINBASE' : 'PQ TX'}</span>
+                  ${tx.witness_pruned ? '<span class="pill hashvault">WITNESS PRUNED</span>' : ''}
+                  <strong>${shortHex(tx.txid, 18)}</strong> (${tx.size_bytes.toLocaleString()} B)
+                </div>
+                <button class="secondary" style="padding:4px 9px; font-size:11px;" onclick="verifySpv('${tx.txid}')">Verify SPV Proof</button>
+              </div>
+              <div class="muted" style="margin-top:4px;">WTXID: ${shortHex(tx.wtxid, 22)}</div>
+              ${tx.inputs.length ? `<div style="margin-top:4px;">Inputs: ${tx.inputs.map(i => `${shortHex(i.prev_txid, 12)}:${i.prev_vout} ${schemePill(i.scheme_slug)} ${i.witness_pruned ? `[pruned ${i.pruned_pk_bytes + i.pruned_sig_bytes}B ✓]` : `[pk ${i.public_key_bytes}B, sig ${i.signature_bytes}B ✓]`}`).join(' · ')}</div>` : ''}
+              <div style="margin-top:4px;">Outputs: ${tx.outputs.map(o => `<span style="color:var(--ok);">${o.amount_formatted}</span> → ${shortHex(o.recipient_address, 16)} ${schemePill(o.scheme_slug)}`).join(' · ')}</div>
+            </div>
+          `).join('')}
+        `;
+      } catch (e) {
+        toast(e.message, false);
+      }
+    }
+
+    async function createWallet() {
+      const name = $('newWalletName').value.trim();
+      const scheme = $('newWalletScheme').value;
+      if (!name) return toast('Enter a wallet name first', false);
+      try {
+        const w = await api('/api/wallets/new', { method: 'POST', body: JSON.stringify({ name, scheme }) });
+        $('newWalletName').value = '';
+        toast(`Created ${w.algorithm} wallet "${w.name}": ${w.address}`);
+        await refreshAll();
+      } catch (e) { toast(e.message, false); }
+    }
+
+    async function mineBlocks() {
+      const address = $('mineTarget').value;
+      const blocks = parseInt($('mineCount').value || '1', 10);
+      if (!address) return toast('Create a wallet first to receive mining rewards', false);
+      try {
+        toast(`Mining ${blocks} BLAKE3 PoW block(s)...`);
+        const res = await api('/api/mine', { method: 'POST', body: JSON.stringify({ address, blocks }) });
+        const last = res.blocks[res.blocks.length - 1];
+        toast(`Mined ${res.mined_count} block(s)! New tip #${last.height} (${shortHex(last.hash, 16)})`);
+        await refreshAll();
+      } catch (e) { toast(e.message, false); }
+    }
+
+    async function sendTx() {
+      const from_wallet = $('sendFrom').value;
+      const to_address = $('sendTo').value.trim();
+      const amount_pqc = parseFloat($('sendAmount').value);
+      const fee_pqc = parseFloat($('sendFee').value || '0.001');
+      if (!from_wallet || !to_address) return toast('Select sender wallet and enter recipient pq1... address', false);
+      try {
+        toast(`Signing transaction from ${from_wallet}...`);
+        const res = await api('/api/wallets/send', {
+          method: 'POST',
+          body: JSON.stringify({ from_wallet, to_address, amount_pqc, fee_pqc }),
+        });
+        toast(`Signed with ${res.signature_scheme} (${res.size_bytes.toLocaleString()} B) & broadcast tx ${res.txid}`);
+        await refreshAll();
+      } catch (e) { toast(e.message, false); }
+    }
+
+    async function connectPeer() {
+      const addr = $('peerAddr').value.trim();
+      if (!addr) return;
+      try {
+        await api('/api/peers/connect', { method: 'POST', body: JSON.stringify({ addr }) });
+        $('peerAddr').value = '';
+        toast(`Initiated ML-KEM-768 P2P handshake with ${addr}`);
+        setTimeout(refreshAll, 700);
+      } catch (e) { toast(e.message, false); }
+    }
+
+    async function pruneWitnesses() {
+      const keep_recent_blocks = parseInt($('pruneKeep').value || '2', 10);
+      try {
+        const r = await api('/api/prune', { method: 'POST', body: JSON.stringify({ keep_recent_blocks }) });
+        $('pruneOut').innerHTML = r.blocks_pruned === 0
+          ? `<span class="muted">No eligible blocks &le; #${r.cutoff_height} needed pruning.</span>`
+          : `<span style="color:var(--ok);" class="mono">Pruned ${r.blocks_pruned} block(s) (${r.inputs_pruned} PQ inputs): ${r.bytes_before.toLocaleString()} B &rarr; ${r.bytes_after.toLocaleString()} B (saved ${r.bytes_saved.toLocaleString()} B, ${r.savings_percent.toFixed(1)}%)</span>`;
+        await refreshAll();
+      } catch (e) {
+        $('pruneOut').innerHTML = `<span style="color:var(--err);">${e.message}</span>`;
+      }
+    }
+
+    async function verifySpv(optionalTxid) {
+      if (optionalTxid) $('spvTxid').value = optionalTxid;
+      const txid = $('spvTxid').value.trim();
+      if (!txid) return;
+      try {
+        const proof = await api(`/api/spv/proof/${txid}`);
+        const ver = await api('/api/spv/verify', { method: 'POST', body: JSON.stringify(proof) });
+        $('spvOut').innerHTML = `
+          <div class="tx-card mono">
+            <div style="color:var(--ok);"><strong>✓ SPV PROOF VALID</strong> · Block #${ver.block_height} (${proof.confirmations} confs)</div>
+            <div class="muted" style="margin-top:4px;">Proof Size: <strong>${ver.proof_size_bytes} B</strong> (${ver.proof_steps} SHA3-256 hops · witness_pruned=${proof.witness_pruned})</div>
+            <div class="muted">PoW: ${ver.pow_leading_zero_bits} leading zero bits (&ge; ${ver.required_difficulty_bits} required)</div>
+            <div class="muted">Merkle Root: ${shortHex(ver.computed_merkle_root, 20)}</div>
+          </div>
+        `;
+      } catch (e) {
+        $('spvOut').innerHTML = `<span style="color:var(--err);" class="mono">SPV verification failed: ${e.message}</span>`;
+      }
+    }
+
+    async function runBench() {
+      $('benchBtn').disabled = true;
+      $('benchBox').textContent = 'Benchmarking ML-DSA-65, SLH-DSA-128f, SLH-DSA-128s, ML-KEM-768, and BLAKE3 on Rust node...';
+      try {
+        const b = await api('/api/bench');
+        $('benchBox').innerHTML = `
+          <table>
+            <thead>
+              <tr><th>Algorithm</th><th>PK / Sig</th><th>KeyGen</th><th>Sign</th><th>Verify</th></tr>
+            </thead>
+            <tbody>
+              ${b.signatures.map(s => `
+                <tr>
+                  <td class="mono">${s.display_name}</td>
+                  <td class="mono">${s.pk_bytes}B / ${s.sig_bytes.toLocaleString()}B</td>
+                  <td class="mono">${s.keygen_ms.toFixed(2)} ms</td>
+                  <td class="mono">${s.sign_ms.toFixed(2)} ms</td>
+                  <td class="mono">${s.verify_ms.toFixed(2)} ms</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div class="kv" style="margin-top:10px;">
+            <div>ML-KEM-768 KEX</div><div>${b.ml_kem_handshake_ms.toFixed(3)} ms (ek ${b.ml_kem_ek_bytes} B / ct ${b.ml_kem_ct_bytes} B)</div>
+            <div>BLAKE3 PoW Speed</div><div>${Math.round(b.blake3_hashes_per_sec).toLocaleString()} H/s (single thread)</div>
+          </div>
+        `;
+      } catch (e) {
+        $('benchBox').textContent = `Benchmark error: ${e.message}`;
+      } finally {
+        $('benchBtn').disabled = false;
+      }
+    }
+
+    function renderContractForm() {
+      const k = $('contractKind').value;
+      if (k === 'multisig') {
+        $('contractParams').innerHTML = `
+          <input id="cThreshold" type="number" value="2" min="1" max="16" style="max-width:85px;" placeholder="M" />
+          <input id="cWallets" value="alice,bob,vault" placeholder="comma-separated wallet names" />
+        `;
+      } else if (k === 'timelock') {
+        $('contractParams').innerHTML = `
+          <input id="cOwner" value="alice" placeholder="owner wallet" />
+          <input id="cHeight" type="number" value="5" min="1" placeholder="unlock height" />
+        `;
+      } else {
+        $('contractParams').innerHTML = `
+          <input id="cSender" value="alice" placeholder="sender wallet" />
+          <input id="cRecipient" value="bob" placeholder="recipient wallet" />
+          <input id="cSecret" value="quantum-secret-42" placeholder="preimage secret" />
+          <input id="cRefundH" type="number" value="10" min="1" style="max-width:110px;" placeholder="refund height" />
+        `;
+      }
+    }
+
+    async function buildContract() {
+      const k = $('contractKind').value;
+      try {
+        let res;
+        if (k === 'multisig') {
+          const threshold = parseInt($('cThreshold').value || '2', 10);
+          const wallets = $('cWallets').value.split(',').map(s => s.trim()).filter(Boolean);
+          res = await api('/api/contracts/multisig', { method: 'POST', body: JSON.stringify({ threshold, wallets }) });
+        } else if (k === 'timelock') {
+          res = await api('/api/contracts/timelock', {
+            method: 'POST',
+            body: JSON.stringify({ owner_wallet: $('cOwner').value.trim(), unlock_height: parseInt($('cHeight').value || '5', 10) }),
+          });
+        } else {
+          res = await api('/api/contracts/htlc', {
+            method: 'POST',
+            body: JSON.stringify({
+              sender_wallet: $('cSender').value.trim(),
+              recipient_wallet: $('cRecipient').value.trim(),
+              secret: $('cSecret').value,
+              refund_height: parseInt($('cRefundH').value || '10', 10),
+            }),
+          });
+        }
+        $('sendTo').value = res.address;
+        $('contractOut').innerHTML = `
+          <div class="tx-card mono">
+            <div style="color:var(--ok);"><strong>${res.kind.toUpperCase()} P2PQSH Contract Built</strong> (copied to Send To)</div>
+            <div style="margin-top:4px; word-break:break-all;">Address: <strong>${res.address}</strong></div>
+            ${res.secret_hash ? `<div class="muted">SHA3 HashLock: ${shortHex(res.secret_hash, 20)}</div>` : ''}
+            <div class="muted" style="margin-top:6px;">Opcodes:<br/>${res.disassembly.map(d => `&nbsp;&nbsp;${d}`).join('<br/>')}</div>
+          </div>
+        `;
+      } catch (e) {
+        $('contractOut').innerHTML = `<span style="color:var(--err);">${e.message}</span>`;
+      }
+    }
+
+    renderContractForm();
+    refreshAll();
+    setInterval(refreshAll, 3000);
+  </script>
+</body>
+</html>

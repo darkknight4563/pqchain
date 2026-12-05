@@ -1,0 +1,14 @@
+{
+  "network_name": "testnet",
+  "initial_difficulty_bits": 16,
+  "target_block_time_secs": 60,
+  "difficulty_adjustment_interval": 10,
+  "fixed_difficulty": false,
+  "initial_block_reward": 5000000000,
+  "halving_interval": 210000,
+  "treasury": null,
+  "seed_nodes": [
+    "seed1.pqchain.org:19001",
+    "seed2.pqchain.org:19001"
+  ]
+}

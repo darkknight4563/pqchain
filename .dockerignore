@@ -1,0 +1,6 @@
+/target
+/data
+.git
+rust-toolchain.toml
+.cargo/config.toml
+*.tmp

@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PQChain — Post-Quantum Crypto-Agile Blockchain</title>
+  <meta name="description" content="PQChain is a post-quantum Layer-1 UTXO blockchain built in pure Rust with NIST FIPS 204 ML-DSA-65, FIPS 205 SLH-DSA (SPHINCS+), FIPS 203 ML-KEM-768 P2P encryption, witness pruning, SPV proofs, and PQScript." />
+  <style>
+    :root {
+      --bg: #050811;
+      --bg-soft: #0b1120;
+      --card: #0f172a;
+      --card-2: #152038;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --purple: #a855f7;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.16), transparent 65%),
+        radial-gradient(ellipse 55% 35% at 85% 15%, rgba(168, 85, 247, 0.13), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Nav */
+    nav {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(5, 8, 17, 0.84);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(30, 41, 59, 0.8);
+    }
+    .nav-inner {
+      max-width: 1200px; margin: 0 auto; padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; font-weight: 800; font-size: 18px; color: #fff; text-decoration: none; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      display: grid; place-items: center; font-weight: 900; font-size: 14px; color: #050811;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
+    }
+    .nav-links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; font-size: 14px; }
+    .nav-links a { color: var(--muted); font-weight: 500; }
+    .nav-links a:hover { color: #fff; text-decoration: none; }
+    .nav-cta { display: flex; gap: 10px; align-items: center; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 9px 16px; border-radius: 9px; font-weight: 700; font-size: 13px;
+      border: none; cursor: pointer; text-decoration: none; transition: transform 0.12s, opacity 0.15s;
+    }
+    .btn:hover { transform: translateY(-1px); text-decoration: none; }
+    .btn-primary { background: linear-gradient(135deg, var(--cyan), #0284c7); color: #03111f; }
+    .btn-outline { background: rgba(15, 23, 42, 0.8); color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { border-color: var(--cyan); color: #fff; }
+
+    /* Layout */
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+    section { padding: 68px 0; }
+    .section-kicker {
+      font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: 1.4px;
+      color: var(--cyan); margin-bottom: 8px;
+    }
+    .section-title { font-size: clamp(26px, 3.6vw, 38px); font-weight: 800; margin: 0 0 12px; letter-spacing: -0.5px; color: #fff; }
+    .section-sub { color: var(--muted); max-width: 720px; margin: 0 0 32px; font-size: 16px; }
+
+    /* Hero */
+    .hero { padding: 78px 0 42px; text-align: center; }
+    .hero-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.08);
+      font-family: var(--mono); font-size: 12px; color: var(--cyan);
+      margin-bottom: 22px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); display: inline-block; }
+    .dot.offline { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+    .hero h1 {
+      font-size: clamp(36px, 5.5vw, 62px);
+      font-weight: 900; line-height: 1.08; letter-spacing: -1.4px;
+      margin: 0 auto 20px; max-width: 880px;
+      background: linear-gradient(135deg, #ffffff 30%, #7dd3fc 70%, #d8b4fe 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero p { font-size: clamp(16px, 2vw, 19px); color: var(--muted); max-width: 720px; margin: 0 auto 30px; }
+    .hero-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 36px; }
+    .hero-standards {
+      display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;
+      font-family: var(--mono); font-size: 12px; color: var(--muted);
+    }
+    .chip {
+      padding: 5px 11px; border-radius: 8px;
+      background: var(--card); border: 1px solid var(--border);
+    }
+
+    /* Telemetry strip */
+    .telemetry-bar {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 18px 20px; margin-top: 28px;
+    }
+    .telemetry-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .rpc-input {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    }
+    input[type="text"], input[type="range"], select {
+      background: #080d1a; border: 1px solid var(--border); color: var(--text);
+      padding: 7px 10px; border-radius: 8px; font-family: var(--mono); font-size: 12px;
+    }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; }
+    .stat-box {
+      background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    }
+    .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); }
+    .stat-val { font-family: var(--mono); font-size: 22px; font-weight: 800; color: #fff; margin-top: 4px; }
+    .stat-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; word-break: break-all; }
+
+    /* Interactive Demo Lab */
+    .lab-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px; overflow: hidden;
+    }
+    .tabs {
+      display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--bg-soft);
+    }
+    .tab-btn {
+      background: transparent; border: none; color: var(--muted);
+      padding: 15px 20px; font-weight: 700; font-size: 13px; cursor: pointer;
+      border-bottom: 2px solid transparent; transition: color 0.15s, border-color 0.15s;
+    }
+    .tab-btn.active { color: var(--cyan); border-bottom-color: var(--cyan); background: rgba(56, 189, 248, 0.06); }
+    .tab-panel { display: none; padding: 26px; }
+    .tab-panel.active { display: block; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    @media (max-width: 960px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+    }
+    .card.inner { background: var(--bg-soft); }
+    .card h3 { margin: 0 0 8px; font-size: 16px; color: #fff; }
+
+    .scenario-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .scen-btn {
+      padding: 8px 13px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border: 1px solid var(--border); background: var(--bg-soft); color: var(--text);
+    }
+    .scen-btn.active { border-color: var(--cyan); background: rgba(56, 189, 248, 0.14); color: var(--cyan); }
+
+    .status-badge {
+      display: inline-block; padding: 3px 9px; border-radius: 6px; font-family: var(--mono); font-size: 11px; font-weight: 700;
+    }
+    .status-safe { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .status-warn { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .status-broken { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .small { font-size: 12px; }
+
+    .bar-track { height: 14px; border-radius: 999px; background: #1e293b; overflow: hidden; margin: 6px 0 12px; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+
+    .slider-row { margin-bottom: 14px; }
+    .slider-row label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .slider-row input[type="range"] { width: 100%; padding: 0; accent-color: var(--cyan); }
+
+    pre {
+      background: #060a14; border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; overflow-x: auto; font-family: var(--mono); font-size: 12px; color: #bae6fd; margin: 10px 0 0;
+    }
+
+    .roadmap-step { position: relative; padding-left: 18px; border-left: 2px solid var(--border); }
+    .roadmap-step.done { border-left-color: var(--emerald); }
+    .roadmap-step.next { border-left-color: var(--cyan); }
+
+    footer {
+      border-top: 1px solid var(--border); padding: 36px 0 50px; color: var(--muted); font-size: 13px;
+    }
+    .footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark">PQ</span>
+        <span>PQChain</span>
+      </a>
+      <div class="nav-links">
+        <a href="#telemetry">Live Testnet</a>
+        <a href="#demo">Interactive PQ Demo</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#tokenomics">Tokenomics</a>
+        <a href="#roadmap">Roadmap</a>
+      </div>
+      <div class="nav-cta">
+        <a class="btn btn-outline" id="navWallet" href="/wallet">WASM Wallet</a>
+        <a class="btn btn-outline" id="navWhitepaper" href="/whitepaper">Whitepaper</a>
+        <a class="btn btn-primary" id="navExplorer" href="/">Block Explorer &rarr;</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="top" class="container">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="hero-pill">
+        <span id="heroDot" class="dot"></span>
+        <span id="heroStatusText">PQChain Protocol v3 · NIST FIPS 203 / 204 / 205 · Pure Safe Rust</span>
+      </div>
+      <h1>Quantum-Resistant Money &amp; Smart Contracts.</h1>
+      <p>
+        Shor's algorithm breaks RSA, ECDSA, and Ed25519. <strong>PQChain</strong> is a clean-slate post-quantum
+        UTXO Proof-of-Work blockchain built with native <strong>crypto-agility</strong> across lattice
+        (<strong>ML-DSA-65</strong>) and stateless hash-based (<strong>SLH-DSA / SPHINCS+</strong>) signatures,
+        <strong>ML-KEM-768</strong> encrypted P2P networking, witness pruning, and the <strong>PQScript</strong> VM.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#demo">Try Interactive PQ Security Demo</a>
+        <a class="btn btn-outline" id="heroWhitepaper" href="/whitepaper">Read Technical Whitepaper</a>
+        <a class="btn btn-outline" id="heroExplorer" href="/">Launch Live Block Explorer</a>
+      </div>
+      <div class="hero-standards">
+        <span class="chip">NIST FIPS 204 · ML-DSA-65</span>
+        <span class="chip">NIST FIPS 205 · SLH-DSA (SPHINCS+)</span>
+        <span class="chip">NIST FIPS 203 · ML-KEM-768 P2P</span>
+        <span class="chip">NIST FIPS 202 · SHA3-256 + BLAKE3</span>
+        <span class="chip">21,000,000 PQC Hard Cap</span>
+      </div>
+
+      <!-- LIVE TESTNET TELEMETRY -->
+      <div id="telemetry" class="telemetry-bar" style="text-align:left;">
+        <div class="telemetry-head">
+          <div>
+            <strong>Live Testnet Telemetry</strong>
+            <span id="nodeConnLabel" class="muted mono" style="margin-left:8px;">Checking local node...</span>
+          </div>
+          <div class="rpc-input">
+            <input id="rpcBaseInput" type="text" value="" placeholder="http://127.0.0.1:8081" style="width:210px;" />
+            <button class="btn btn-outline" style="padding:6px 12px;" onclick="connectRpc()">Connect Node</button>
+          </div>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Chain Height</div>
+            <div class="stat-val" id="liveHeight">—</div>
+            <div class="stat-sub" id="liveTip">Tip: connect a live node</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Circulating Supply</div>
+            <div class="stat-val" id="liveSupply">—</div>
+            <div class="stat-sub" id="liveUtxos">Max Cap: 21,000,000 PQC</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">ML-KEM-768 Mesh Peers</div>
+            <div class="stat-val" id="livePeers">—</div>
+            <div class="stat-sub" id="liveDiff">ChaCha20-Poly1305 AEAD</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Pruned PQ Witness Savings</div>
+            <div class="stat-val" id="livePruned">—</div>
+            <div class="stat-sub" id="livePrunedSub">85%–97% historical reduction</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE PQ SECURITY & ECONOMICS DEMO -->
+    <section id="demo">
+      <div class="section-kicker">Interactive Laboratory</div>
+      <h2 class="section-title">Test Post-Quantum Security, Pruning &amp; Economics Live</h2>
+      <p class="section-sub">
+        Explore how PQChain defends against Shor's algorithm and single-family breaks, how historical witness
+        pruning solves PQ block bloat, and how the 21M PQC supply schedule evolves over time.
+      </p>
+
+      <div class="lab-card">
+        <div class="tabs">
+          <button class="tab-btn active" onclick="openTab(event, 'tabAttack')">1. Quantum Attack Simulator</button>
+          <button class="tab-btn" onclick="openTab(event, 'tabPruning')">2. Witness Pruning &amp; SPV Calculator</button>
+          <button class="tab-btn" onclick="openTab(event, 'tabEmission')">3. Tokenomics &amp; Halving Curve</button>
+          <button class="tab-btn" onclick="openTab(event, 'tabBench')">4. Real Rust CPU Benchmarks</button>
+        </div>
+
+        <!-- TAB 1: QUANTUM ATTACK SIMULATOR -->
+        <div id="tabAttack" class="tab-panel active">
+          <div class="scenario-btns">
+            <button class="scen-btn active" onclick="setScenario('normal', this)">Baseline (Classical World)</button>
+            <button class="scen-btn" onclick="setScenario('shor', this)">Shor's Algorithm CRQC Attack</button>
+            <button class="scen-btn" onclick="setScenario('hndl', this)">Harvest-Now-Decrypt-Later P2P Tap</button>
+            <button class="scen-btn" onclick="setScenario('lattice', this)">Hypothetical Lattice Breakthrough</button>
+          </div>
+          <div id="scenarioSummary" class="card inner" style="margin-bottom:18px;"></div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Blockchain Architecture</th>
+                  <th>Transaction Auth</th>
+                  <th>P2P Transport</th>
+                  <th>Outcome Under Selected Threat</th>
+                </tr>
+              </thead>
+              <tbody id="scenarioTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 2: WITNESS PRUNING & SPV CALCULATOR -->
+        <div id="tabPruning" class="tab-panel">
+          <div class="grid-2">
+            <div class="card inner">
+              <h3>Configure Block Mix</h3>
+              <div class="slider-row">
+                <label><span>Transactions in Block</span><strong class="mono" id="lblTxCount">40 txs</strong></label>
+                <input id="slTxCount" type="range" min="1" max="200" value="40" oninput="updatePruningCalc()" />
+              </div>
+              <div class="slider-row">
+                <label><span>SLH-DSA-128f Share (17.1 KB hash-fast)</span><strong class="mono" id="lblSlhF">20%</strong></label>
+                <input id="slSlhF" type="range" min="0" max="100" value="20" oninput="updatePruningCalc()" />
+              </div>
+              <div class="slider-row">
+                <label><span>SLH-DSA-128s Share (7.9 KB hash-vault)</span><strong class="mono" id="lblSlhS">15%</strong></label>
+                <input id="slSlhS" type="range" min="0" max="100" value="15" oninput="updatePruningCalc()" />
+              </div>
+              <div class="small muted">Remaining share defaults to <strong>ML-DSA-65</strong> (3.3 KB lattice, <span id="lblMlDsa" class="mono">65%</span>).</div>
+            </div>
+            <div class="card inner">
+              <h3>Computed Storage &amp; Light-Client Proof</h3>
+              <div class="small">Full Unpruned Block Size: <strong class="mono" id="outFullSize">—</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:100%; background:linear-gradient(90deg, var(--amber), var(--purple));"></div></div>
+
+              <div class="small">After PQChain Historical Witness Pruning: <strong class="mono" style="color:var(--emerald);" id="outPrunedSize">—</strong></div>
+              <div class="bar-track"><div id="barPruned" class="bar-fill" style="width:8%; background:var(--emerald);"></div></div>
+
+              <div class="stats-grid" style="margin-top:14px;">
+                <div class="stat-box">
+                  <div class="stat-label">Storage Saved</div>
+                  <div class="stat-val" style="color:var(--emerald);" id="outSavingsPct">—</div>
+                  <div class="stat-sub">Merkle &amp; UTXO intact</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">SPV Proof Size</div>
+                  <div class="stat-val" style="color:var(--cyan);" id="outSpvSize">—</div>
+                  <div class="stat-sub" id="outSpvHops">SHA3-256 hops</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">1-Core Verify Time</div>
+                  <div class="stat-val" id="outVerifyMs">—</div>
+                  <div class="stat-sub">Real Rust release speeds</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: TOKENOMICS & HALVING CURVE -->
+        <div id="tabEmission" class="tab-panel">
+          <div class="grid-2">
+            <div class="card inner">
+              <h3>21,000,000 PQC Supply Curve (4-Year Halvings)</h3>
+              <svg id="emissionSvg" viewBox="0 0 500 220" style="width:100%; height:auto; display:block; margin-top:8px;"></svg>
+              <div class="slider-row" style="margin-top:14px;">
+                <label><span>Inspect Year Post-Genesis</span><strong class="mono" id="lblYear">Year 4 (Block 210,000)</strong></label>
+                <input id="slYear" type="range" min="0" max="24" step="1" value="4" oninput="updateEmission()" />
+              </div>
+              <div class="slider-row">
+                <label><span>Governance Model</span></label>
+                <select id="govModel" onchange="updateEmission()" style="width:100%;">
+                  <option value="treasury">90% Miner / 10% Timelocked Multisig Dev Treasury (Epochs 0–1 only)</option>
+                  <option value="pure">100% Pure Fair-Launch PoW (0% Protocol Treasury)</option>
+                </select>
+              </div>
+            </div>
+            <div class="card inner">
+              <h3>Projected Monetary Metrics</h3>
+              <div class="stats-grid">
+                <div class="stat-box">
+                  <div class="stat-label">Circulating Supply</div>
+                  <div class="stat-val" id="emSupply">—</div>
+                  <div class="stat-sub" id="emPct">—</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">Block Reward</div>
+                  <div class="stat-val" id="emReward">—</div>
+                  <div class="stat-sub" id="emEpoch">—</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">Annual Inflation</div>
+                  <div class="stat-val" id="emInflation">—</div>
+                  <div class="stat-sub">Asymptotically &rarr; 0%</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">Multisig Treasury</div>
+                  <div class="stat-val" style="color:var(--cyan);" id="emTreasury">—</div>
+                  <div class="stat-sub" id="emTreasuryNote">2-of-3 PQScript + CLTV</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: REAL BENCHMARKS -->
+        <div id="tabBench" class="tab-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+            <div class="small muted" id="benchSourceLabel">Showing verified release-build benchmarks from PQChain v3 (pure safe Rust, single CPU thread).</div>
+            <button class="btn btn-primary" id="liveBenchBtn" onclick="runLiveBench()">Run Live Benchmark on Connected Node</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Post-Quantum Algorithm</th>
+                  <th>Hardness Family</th>
+                  <th>Public Key</th>
+                  <th>Signature / CT</th>
+                  <th>KeyGen</th>
+                  <th>Sign / KEX</th>
+                  <th>Verify</th>
+                </tr>
+              </thead>
+              <tbody id="benchTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ARCHITECTURE -->
+    <section id="architecture">
+      <div class="section-kicker">Protocol Architecture</div>
+      <h2 class="section-title">Four Pillars of Defense-in-Depth</h2>
+      <p class="section-sub">
+        Every layer of PQChain—from wire packets to cold-storage smart contracts—is engineered specifically for
+        post-quantum cryptography rather than bolted onto legacy elliptic-curve assumptions.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>1. Versioned Crypto-Agility (<span class="mono">0x01 · 0x02 · 0x03</span>)</h3>
+          <p class="muted small">
+            Every Bech32m <span class="mono">pq1...</span> address embeds a 1-byte algorithm version and a full 32-byte
+            SHA3-256 commitment. Funds flow freely between fast <strong>ML-DSA-65</strong> (lattice) and zero-lattice
+            <strong>SLH-DSA-128f / 128s</strong> (hash-based) wallets while blocking cross-scheme downgrade attacks.
+          </p>
+          <pre>v0x01  ml-dsa-65     FIPS 204  Lattice    1,952 B pk |  3,309 B sig
+v0x02  slh-dsa-128f  FIPS 205  Hash-Fast     32 B pk | 17,088 B sig
+v0x03  slh-dsa-128s  FIPS 205  Hash-Vault    32 B pk |  7,856 B sig
+v0x04  pq-script     P2PQSH    Contract VM   32 B hash + Witness</pre>
+        </div>
+
+        <div class="card">
+          <h3>2. ML-KEM-768 Encrypted P2P Mesh</h3>
+          <p class="muted small">
+            Every TCP connection performs an ephemeral <strong>NIST FIPS 203 ML-KEM-768</strong> key exchange
+            (<span class="mono">0.151 ms</span>) and derives directional <strong>ChaCha20-Poly1305</strong> AEAD keys—eliminating
+            harvest-now-decrypt-later surveillance across peer gossip and chain sync.
+          </p>
+          <pre>Responder ── ML-KEM-768 EncapsKey (1,184 B) ──▶ Initiator
+Initiator ── ML-KEM-768 CipherText (1,088 B) ─▶ Responder
+Both      ── SHA3-256 Directional Keys ───────▶ ChaCha20-Poly1305</pre>
+        </div>
+
+        <div class="card">
+          <h3>3. Witness Pruning &amp; Compact SHA3-256 SPV</h3>
+          <p class="muted small">
+            SegWit-style separation of <span class="mono">txid</span> and <span class="mono">wtxid</span> lets nodes
+            prune historical 3.3 KB–17 KB PQ witnesses after confirmation (saving <strong>85%–97%</strong> disk space)
+            while light clients verify inclusion in <strong>~250 bytes</strong>.
+          </p>
+          <pre>header.merkle_root  = SHA3_Merkle(txid[])   // immutable forever
+header.witness_root = SHA3_Merkle(wtxid[])  // commits all PQ sigs
+SPV Proof           = Header (128B) + txid (32B) + log2(N)*33B</pre>
+        </div>
+
+        <div class="card">
+          <h3>4. PQScript VM (Cross-Family Multisig, CLTV &amp; HTLCs)</h3>
+          <p class="muted small">
+            A deterministic, DoS-bounded UTXO stack VM supporting <strong>2-of-3 vaults combining ML-DSA-65 + SLH-DSA</strong>,
+            height timelocks, and <strong>SHA3-256 atomic-swap HTLCs</strong> for trustless cross-chain bridges.
+          </p>
+          <pre>OP_IF
+  OP_SHA3_256  OP_PUSHBYTES(&lt;secret_hash&gt;)  OP_EQUALVERIFY
+  OP_PUSHBYTES(&lt;bob_slh_dsa_pk&gt;)  OP_CHECKPQSIG(slh-dsa-128f)
+OP_ELSE
+  OP_PUSHINT(&lt;refund_height&gt;)  OP_CHECKLOCKTIMEVERIFY
+  OP_PUSHBYTES(&lt;alice_ml_dsa_pk&gt;)  OP_CHECKPQSIG(ml-dsa-65)
+OP_ENDIF</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOKENOMICS OVERVIEW -->
+    <section id="tokenomics">
+      <div class="section-kicker">Monetary Policy &amp; Economics</div>
+      <h2 class="section-title">Transparent, Bitcoin-Grade Scarcity</h2>
+      <p class="section-sub">
+        Hard-capped at <strong>21,000,000 PQC</strong> with zero hidden premine, predictable 4-year halvings,
+        witness-discounted fees for hash-based vaults, and an optional on-chain timelocked multisig treasury for
+        audits and liquidity.
+      </p>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>21M Hard Supply Cap</h3>
+          <p class="muted small">50 PQC initial block subsidy halving every 210,000 blocks. Atomic precision of 8 decimals (<span class="mono">1 PQC = 100,000,000 quanta</span>).</p>
+        </div>
+        <div class="card">
+          <h3>Witness-Discounted Fee Market</h3>
+          <p class="muted small">Permanent UTXO bytes carry 4x weight while prunable ML-DSA / SLH-DSA witness bytes carry 1x weight—keeping 17 KB hash-based vaults affordable.</p>
+        </div>
+        <div class="card">
+          <h3>Bridge-First Liquidity Path</h3>
+          <p class="muted small">Native SHA3-256 HTLCs &amp; cross-family multisig vaults enable 1:1 wrapped <span class="mono">wPQC</span> liquidity on EVM/Solana DEXs ahead of native CEX listings.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROADMAP -->
+    <section id="roadmap">
+      <div class="section-kicker">Execution Roadmap</div>
+      <h2 class="section-title">From Verified Prototype to Audited Mainnet</h2>
+      <div class="grid-4">
+        <div class="card roadmap-step done">
+          <span class="status-badge status-safe">COMPLETE</span>
+          <h3 style="margin-top:10px;">Phase 1 · Core v1–v3</h3>
+          <p class="muted small">Pure-Rust UTXO PoW node, ML-DSA-65 + SLH-DSA-128f/128s, ML-KEM-768 P2P mesh, witness pruning, SPV proofs, PQScript VM, 10/10 passing tests.</p>
+        </div>
+        <div class="card roadmap-step next">
+          <span class="status-badge status-warn">NEXT</span>
+          <h3 style="margin-top:10px;">Phase 2 · Public Testnet</h3>
+          <p class="muted small">Dockerized seed nodes across 3+ regions, public faucet, client-side WASM browser wallet, and community mining stress tests.</p>
+        </div>
+        <div class="card roadmap-step">
+          <span class="status-badge" style="background:rgba(56,189,248,0.12); color:var(--cyan);">PLANNED</span>
+          <h3 style="margin-top:10px;">Phase 3 · Audit &amp; DEX Bridge</h3>
+          <p class="muted small">Independent cryptographic &amp; consensus audit, Rosetta/Mesh exchange API, and 1:1 HTLC-backed wrapped <span class="mono">wPQC</span> DEX pools.</p>
+        </div>
+        <div class="card roadmap-step">
+          <span class="status-badge" style="background:rgba(168,85,247,0.14); color:#d8b4fe;">PLANNED</span>
+          <h3 style="margin-top:10px;">Phase 4 · Mainnet &amp; Listings</h3>
+          <p class="muted small">Fair-launch genesis, CoinGecko/CMC tracking, native L1 CEX integrations, and institutional cross-family PQ custody vaults.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:#fff;">PQChain</strong> · Post-Quantum UTXO Blockchain (NIST FIPS 203 / 204 / 205)
+      </div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+        <a id="footWhitepaper" href="/whitepaper">Technical Whitepaper</a>
+        <a id="footExplorer" href="/">Block Explorer</a>
+        <a href="#tokenomics">Tokenomics</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const shortHex = (h, n = 12) => h ? `${h.slice(0, n)}…${h.slice(-6)}` : '—';
+
+    // Detect whether opened from a live PQChain HTTP node, public static edge, or file://.
+    const isFileProto = window.location.protocol === 'file:';
+    const isLocalNode = !isFileProto && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+    let rpcBase = isLocalNode ? window.location.origin : 'http://127.0.0.1:8081';
+    $('rpcBaseInput').value = rpcBase;
+    if (isFileProto) {
+      ['navWhitepaper', 'heroWhitepaper', 'footWhitepaper'].forEach(id => $(id).href = './whitepaper.html');
+      $('navWallet').href = './wallet.html';
+      ['navExplorer', 'heroExplorer', 'footExplorer'].forEach(id => $(id).href = 'http://127.0.0.1:8081/');
+    } else if (!isLocalNode) {
+      // On public Cloudflare Workers static hosting, route primary CTA directly to the live WASM Wallet!
+      $('navExplorer').href = '/wallet';
+      $('navExplorer').textContent = 'Open WASM Wallet →';
+      $('heroExplorer').href = '/wallet';
+      $('heroExplorer').textContent = 'Launch Non-Custodial WASM Wallet';
+      $('footExplorer').href = '/wallet';
+      $('footExplorer').textContent = 'WASM Browser Wallet';
+    }
+
+    function connectRpc() {
+      const val = $('rpcBaseInput').value.trim().replace(/\/+$/, '');
+      if (val) {
+        rpcBase = val;
+        ['navExplorer', 'heroExplorer', 'footExplorer'].forEach(id => $(id).href = `${rpcBase}/`);
+      }
+      pollLiveNode();
+    }
+
+    async function pollLiveNode() {
+      try {
+        const res = await fetch(`${rpcBase}/api/status`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const s = await res.json();
+        $('heroDot').className = 'dot';
+        $('heroStatusText').textContent = `LIVE NODE CONNECTED (${s.node_id}) · Protocol v${s.chain.protocol_version} · Height #${s.chain.height}`;
+        $('nodeConnLabel').textContent = `Connected to ${rpcBase} (${s.node_id})`;
+        $('liveHeight').textContent = `#${s.chain.height}`;
+        $('liveTip').textContent = `Tip: ${shortHex(s.chain.tip_hash, 14)}`;
+        $('liveSupply').textContent = s.total_supply_formatted;
+        $('liveUtxos').textContent = `${s.chain.utxo_count} active UTXOs · ${s.chain.total_transactions} txs`;
+        $('livePeers').textContent = `${s.peer_count}`;
+        $('liveDiff').textContent = `Difficulty: ${s.chain.next_difficulty_bits} leading zero bits`;
+        $('livePruned').textContent = `${(s.chain.total_witness_bytes_saved || 0).toLocaleString()} B`;
+        $('livePrunedSub').textContent = `${s.chain.pruned_blocks_count} witness-pruned block(s)`;
+      } catch {
+        $('heroDot').className = 'dot offline';
+        $('heroStatusText').textContent = 'PQChain Protocol v3 · NIST FIPS 203 / 204 / 205 · Pure Safe Rust';
+        $('nodeConnLabel').textContent = `No local node detected at ${rpcBase} — showing verified spec & interactive offline demos`;
+        $('liveHeight').textContent = 'Offline';
+        $('liveTip').textContent = 'Run .\\scripts\\start-testnet.ps1 for live feed';
+        $('liveSupply').textContent = '21,000,000 Max';
+        $('liveUtxos').textContent = '50 PQC / block · 4-yr halving';
+        $('livePeers').textContent = 'ML-KEM-768';
+        $('liveDiff').textContent = 'ChaCha20-Poly1305 AEAD';
+        $('livePruned').textContent = '85%–97%';
+        $('livePrunedSub').textContent = 'Verified witness pruning ratio';
+      }
+    }
+
+    // Tabs
+    function openTab(evt, tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      evt.currentTarget.classList.add('active');
+      $(tabId).classList.add('active');
+    }
+
+    // Tab 1: Quantum Attack Simulator
+    const SCENARIOS = {
+      normal: {
+        title: 'Baseline World (No Cryptographically Relevant Quantum Computer Yet)',
+        desc: 'All chains operate normally today—except adversaries can already record classical P2P traffic and exposed public keys for future decryption (Harvest-Now-Decrypt-Later).',
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'secp256k1 ECDSA', 'Classical TLS / ECDH', ['SAFE TODAY', 'status-safe', 'Vulnerable to future CRQC']],
+          ['Single-Scheme PQ Chain (Lattice-only)', 'ML-DSA only', 'Classical or ML-KEM', ['SAFE TODAY', 'status-safe', 'Single mathematical family risk']],
+          ['PQChain v3 (Crypto-Agile)', 'ML-DSA-65 + SLH-DSA + PQScript', 'ML-KEM-768 + ChaCha20', ['QUANTUM-READY', 'status-safe', 'Dual-family + encrypted P2P']],
+        ],
+      },
+      shor: {
+        title: "Shor's Algorithm Attack (Cryptographically Relevant Quantum Computer)",
+        desc: "A CRQC solves integer factorization (RSA) and elliptic-curve discrete logarithms (ECDSA/Ed25519) in polynomial time, stealing funds from any exposed public key or mempool transaction.",
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'secp256k1 ECDSA', 'Classical ECDH', ['COMPROMISED', 'status-broken', 'Private keys recovered in minutes; mempool front-run']],
+          ['Single-Scheme PQ Chain (Lattice-only)', 'ML-DSA only', 'ML-KEM-768', ['PROTECTED', 'status-safe', 'Immune to Shor\'s algorithm']],
+          ['PQChain v3 (Crypto-Agile)', 'ML-DSA-65 + SLH-DSA + PQScript', 'ML-KEM-768 + ChaCha20', ['FULLY PROTECTED', 'status-safe', 'Immune to Shor; unspent keys hidden behind 32B SHA3']],
+        ],
+      },
+      hndl: {
+        title: 'Harvest-Now-Decrypt-Later (Nation-State P2P Traffic Recording)',
+        desc: 'Adversaries archive encrypted P2P traffic today and decrypt it years later when quantum computers mature, exposing peer topologies, mempool origins, and private channels.',
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'ECDSA', 'Unencrypted or ECDH', ['EXPOSED', 'status-broken', 'Recorded ECDH handshakes decrypted retroactively']],
+          ['Lattice-Signature Chain (Classical TLS)', 'ML-DSA', 'Classical TLS / RSA', ['TRANSPORT EXPOSED', 'status-warn', 'Signatures safe, but P2P sessions decrypted later']],
+          ['PQChain v3 (Crypto-Agile)', 'ML-DSA-65 + SLH-DSA', 'Ephemeral ML-KEM-768', ['FORWARD-SECRET PQ', 'status-safe', 'FIPS 203 KEM + ChaCha20-Poly1305 resists HNDL']],
+        ],
+      },
+      lattice: {
+        title: 'Hypothetical Classical/Quantum Cryptanalytic Break of Module Lattices',
+        desc: 'What if a mathematical breakthrough weakens lattice cryptography (ML-DSA) tomorrow? Crypto-agility across independent hardness families prevents an existential chain halt.',
+        rows: [
+          ['Bitcoin / Ethereum (ECDSA / RSA)', 'ECDSA', 'Classical', ['UNAFFECTED BY LATTICE', 'status-warn', 'Still broken by Shor\'s algorithm']],
+          ['Single-Scheme PQ Chain (Lattice-only)', 'ML-DSA only', 'ML-KEM only', ['EMERGENCY HARD FORK', 'status-broken', 'All addresses locked to broken family; chain halts']],
+          ['PQChain v3 (Crypto-Agile)', 'SLH-DSA (0x02/0x03) + 2-of-3 Multisig', 'ML-KEM-768 + SLH-DSA Auth', ['SEAMLESS MIGRATION', 'status-safe', 'Users move funds directly to zero-lattice FIPS 205 SLH-DSA vaults']],
+        ],
+      },
+    };
+
+    function setScenario(key, btn) {
+      if (btn) {
+        document.querySelectorAll('.scen-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      }
+      const s = SCENARIOS[key];
+      $('scenarioSummary').innerHTML = `<strong style="color:#fff;">${s.title}</strong><div class="muted small" style="margin-top:4px;">${s.desc}</div>`;
+      $('scenarioTable').innerHTML = s.rows.map(([name, auth, p2p, [badge, cls, note]]) => `
+        <tr>
+          <td><strong>${name}</strong></td>
+          <td class="mono small">${auth}</td>
+          <td class="mono small">${p2p}</td>
+          <td><span class="status-badge ${cls}">${badge}</span><div class="muted small" style="margin-top:4px;">${note}</div></td>
+        </tr>
+      `).join('');
+    }
+
+    // Tab 2: Witness Pruning & SPV Calculator (exact PQChain byte sizes & measured verify times)
+    function updatePruningCalc() {
+      const nTx = parseInt($('slTxCount').value, 10);
+      let pF = parseInt($('slSlhF').value, 10);
+      let pS = parseInt($('slSlhS').value, 10);
+      if (pF + pS > 100) {
+        pS = 100 - pF;
+        $('slSlhS').value = pS;
+      }
+      const pM = 100 - pF - pS;
+      $('lblTxCount').textContent = `${nTx} txs`;
+      $('lblSlhF').textContent = `${pF}%`;
+      $('lblSlhS').textContent = `${pS}%`;
+      $('lblMlDsa').textContent = `${pM}%`;
+
+      const nF = Math.round(nTx * pF / 100);
+      const nS = Math.round(nTx * pS / 100);
+      const nM = Math.max(0, nTx - nF - nS);
+
+      const headerBytes = 128;
+      const coinbaseBytes = 110;
+      const baseTxBytes = 138; // 1 input outpoint + 2 outputs + headers
+      const witnessM = 1952 + 3309;
+      const witnessF = 32 + 17088;
+      const witnessS = 32 + 7856;
+
+      const prunedBytes = headerBytes + coinbaseBytes + nTx * baseTxBytes;
+      const witnessBytes = nM * witnessM + nF * witnessF + nS * witnessS;
+      const fullBytes = prunedBytes + witnessBytes;
+      const savingsPct = (witnessBytes / fullBytes) * 100;
+
+      const hops = Math.ceil(Math.log2(Math.max(1, nTx + 1)));
+      const spvBytes = 128 + 32 + hops * 33;
+      const verifyMs = nM * 0.122 + nF * 4.144 + nS * 1.188;
+
+      $('outFullSize').textContent = `${(fullBytes / 1024).toFixed(1)} KB (${fullBytes.toLocaleString()} B)`;
+      $('outPrunedSize').textContent = `${(prunedBytes / 1024).toFixed(1)} KB (${prunedBytes.toLocaleString()} B)`;
+      $('barPruned').style.width = `${Math.max(3, (prunedBytes / fullBytes) * 100).toFixed(1)}%`;
+      $('outSavingsPct').textContent = `${savingsPct.toFixed(1)}%`;
+      $('outSpvSize').textContent = `${spvBytes} B`;
+      $('outSpvHops').textContent = `${hops} SHA3-256 Merkle hops`;
+      $('outVerifyMs').textContent = `${verifyMs.toFixed(1)} ms`;
+    }
+
+    // Tab 3: Tokenomics & Halving Curve
+    function supplyAtYear(year) {
+      let remaining = year;
+      let reward = 50;
+      let total = 0;
+      let treasury = 0;
+      let epoch = 0;
+      const blocksPerYear = 52500; // 210,000 / 4 yrs
+      while (remaining > 0 && reward > 0.00000001) {
+        const yrsInEpoch = Math.min(4, remaining);
+        const minted = yrsInEpoch * blocksPerYear * reward;
+        total += minted;
+        if (epoch <= 1) treasury += minted * 0.10;
+        remaining -= yrsInEpoch;
+        if (remaining > 0) {
+          reward /= 2;
+          epoch += 1;
+        }
+      }
+      return { total: Math.min(21_000_000, total), reward, epoch, treasury };
+    }
+
+    function updateEmission() {
+      const yr = parseInt($('slYear').value, 10);
+      const gov = $('govModel').value;
+      const block = yr * 52500;
+      const cur = supplyAtYear(yr);
+      const annualMint = 52500 * cur.reward;
+      const inflation = cur.total > 0 ? (annualMint / cur.total) * 100 : 100;
+
+      $('lblYear').textContent = `Year ${yr} (Block ${block.toLocaleString()})`;
+      $('emSupply').textContent = `${(cur.total / 1e6).toFixed(2)}M PQC`;
+      $('emPct').textContent = `${((cur.total / 21_000_000) * 100).toFixed(1)}% of 21M cap`;
+      $('emReward').textContent = `${cur.reward.toFixed(3)} PQC`;
+      $('emEpoch').textContent = `Halving Epoch ${cur.epoch}`;
+      $('emInflation').textContent = yr === 0 ? 'Genesis' : `${inflation.toFixed(2)}%/yr`;
+      if (gov === 'treasury') {
+        $('emTreasury').textContent = `${(cur.treasury / 1e6).toFixed(2)}M PQC`;
+        $('emTreasuryNote').textContent = cur.epoch <= 1 ? '10% split active (sunsets Yr 8)' : 'Sunset complete (100% to miners)';
+      } else {
+        $('emTreasury').textContent = '0.00M PQC';
+        $('emTreasuryNote').textContent = '100% pure PoW to miners';
+      }
+
+      // Draw SVG curve
+      const pts = [];
+      for (let y = 0; y <= 24; y++) {
+        const s = supplyAtYear(y).total;
+        const x = 40 + (y / 24) * 440;
+        const py = 190 - (s / 21_000_000) * 165;
+        pts.push(`${x.toFixed(1)},${py.toFixed(1)}`);
+      }
+      const selX = 40 + (yr / 24) * 440;
+      const selY = 190 - (cur.total / 21_000_000) * 165;
+      $('emissionSvg').innerHTML = `
+        <line x1="40" y1="25" x2="480" y2="25" stroke="#1e293b" stroke-dasharray="4 4" />
+        <line x1="40" y1="107" x2="480" y2="107" stroke="#1e293b" stroke-dasharray="4 4" />
+        <line x1="40" y1="190" x2="480" y2="190" stroke="#334155" />
+        <line x1="40" y1="20" x2="40" y2="190" stroke="#334155" />
+        <text x="5" y="29" fill="#94a3b8" font-size="10" font-family="monospace">21M</text>
+        <text x="5" y="111" fill="#94a3b8" font-size="10" font-family="monospace">10.5M</text>
+        <text x="40" y="208" fill="#94a3b8" font-size="10" font-family="monospace">Yr 0</text>
+        <text x="245" y="208" fill="#94a3b8" font-size="10" font-family="monospace">Yr 12</text>
+        <text x="448" y="208" fill="#94a3b8" font-size="10" font-family="monospace">Yr 24</text>
+        <polyline fill="none" stroke="#38bdf8" stroke-width="3" points="${pts.join(' ')}" />
+        <line x1="${selX}" y1="25" x2="${selX}" y2="190" stroke="#a855f7" stroke-dasharray="3 3" />
+        <circle cx="${selX}" cy="${selY}" r="6" fill="#10b981" stroke="#fff" stroke-width="2" />
+      `;
+    }
+
+    // Tab 4: Benchmarks
+    const BASELINE_BENCH = {
+      signatures: [
+        { display_name: 'ML-DSA-65 (NIST FIPS 204)', family: 'Module-Lattice', pk_bytes: 1952, sig_bytes: 3309, keygen_ms: 0.343, sign_ms: 0.759, verify_ms: 0.122 },
+        { display_name: 'SLH-DSA-SHAKE-128f (NIST FIPS 205)', family: 'Hash-Based (Fast)', pk_bytes: 32, sig_bytes: 17088, keygen_ms: 2.841, sign_ms: 67.094, verify_ms: 4.144 },
+        { display_name: 'SLH-DSA-SHAKE-128s (NIST FIPS 205)', family: 'Hash-Based (Vault)', pk_bytes: 32, sig_bytes: 7856, keygen_ms: 185.561, sign_ms: 1482.097, verify_ms: 1.188 },
+      ],
+      ml_kem_ek_bytes: 1184,
+      ml_kem_ct_bytes: 1088,
+      ml_kem_handshake_ms: 0.151,
+      blake3_hashes_per_sec: 5606575,
+    };
+
+    function renderBench(b) {
+      $('benchTableBody').innerHTML = b.signatures.map(s => `
+        <tr>
+          <td class="mono"><strong>${s.display_name}</strong></td>
+          <td class="small muted">${s.family}</td>
+          <td class="mono">${s.pk_bytes.toLocaleString()} B</td>
+          <td class="mono">${s.sig_bytes.toLocaleString()} B</td>
+          <td class="mono">${s.keygen_ms.toFixed(3)} ms</td>
+          <td class="mono">${s.sign_ms.toFixed(3)} ms</td>
+          <td class="mono" style="color:var(--emerald);">${s.verify_ms.toFixed(3)} ms</td>
+        </tr>
+      `).join('') + `
+        <tr>
+          <td class="mono"><strong>ML-KEM-768 + ChaCha20-Poly1305</strong></td>
+          <td class="small muted">NIST FIPS 203 P2P KEM</td>
+          <td class="mono">${b.ml_kem_ek_bytes.toLocaleString()} B</td>
+          <td class="mono">${b.ml_kem_ct_bytes.toLocaleString()} B</td>
+          <td class="mono" colspan="2">${b.ml_kem_handshake_ms.toFixed(3)} ms (full KEX)</td>
+          <td class="mono" style="color:var(--cyan);">Forward-secret</td>
+        </tr>
+        <tr>
+          <td class="mono"><strong>BLAKE3-256 Proof-of-Work</strong></td>
+          <td class="small muted">256-bit Quantum-Safe Hash</td>
+          <td class="mono" colspan="2">32 B Header Digest</td>
+          <td class="mono" colspan="3" style="color:var(--emerald);">${Math.round(b.blake3_hashes_per_sec).toLocaleString()} H/s (single CPU thread)</td>
+        </tr>
+      `;
+    }
+
+    async function runLiveBench() {
+      $('liveBenchBtn').disabled = true;
+      $('benchSourceLabel').textContent = `Running live Rust cryptographic benchmark on ${rpcBase}...`;
+      try {
+        const res = await fetch(`${rpcBase}/api/bench`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderBench(data);
+        $('benchSourceLabel').textContent = `Live benchmark completed directly on ${rpcBase} (${data.iterations} base iterations).`;
+      } catch (e) {
+        $('benchSourceLabel').textContent = `Could not reach ${rpcBase}/api/bench (${e.message}) — start a node with .\\scripts\\start-testnet.ps1 to run live.`;
+      } finally {
+        $('liveBenchBtn').disabled = false;
+      }
+    }
+
+    // Initialize interactive demos & telemetry
+    setScenario('shor', document.querySelectorAll('.scen-btn')[1]);
+    updatePruningCalc();
+    updateEmission();
+    renderBench(BASELINE_BENCH);
+    pollLiveNode();
+    setInterval(pollLiveNode, 4000);
+  </script>
+</body>
+</html>

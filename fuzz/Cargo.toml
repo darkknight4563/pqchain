@@ -1,0 +1,39 @@
+[package]
+name = "pqchain-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1.0"
+
+[dependencies.pqchain]
+path = ".."
+
+[[bin]]
+name = "fuzz_tx_block_deser"
+path = "fuzz_targets/fuzz_tx_block_deser.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_pqscript_vm"
+path = "fuzz_targets/fuzz_pqscript_vm.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_p2p_frame"
+path = "fuzz_targets/fuzz_p2p_frame.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_bech32m_addr"
+path = "fuzz_targets/fuzz_bech32m_addr.rs"
+test = false
+doc = false
