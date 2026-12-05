@@ -1,6 +1,6 @@
 # PQChain — Crypto-Agile Post-Quantum UTXO Blockchain
 
-[![CI](https://github.com/pqchain/pqchain/actions/workflows/ci.yml/badge.svg)](https://github.com/pqchain/pqchain/actions/workflows/ci.yml)
+[![CI](https://github.com/darkknight4563/pqchain/actions/workflows/ci.yml/badge.svg)](https://github.com/darkknight4563/pqchain/actions/workflows/ci.yml)
 
 **PQChain** is a working, multi-node **crypto-agile** post-quantum blockchain written in pure safe Rust. It provides defense-in-depth across two completely independent mathematical hardness families—**module lattices (ML-DSA-65)** and **stateless hash trees (SLH-DSA / SPHINCS+)**—plus mutually authenticated, post-quantum encrypted P2P networking (**ML-KEM-768 + ML-DSA-65 + ChaCha20-Poly1305**).
 
@@ -53,3 +53,14 @@ pqchain contract multisig --threshold 2 --wallets alice,bob,vault --data-dir ./d
 pqchain contract timelock --owner alice --unlock-height 10 --data-dir ./data/node1
 pqchain contract htlc --sender alice --recipient bob --secret "quantum-swap-42" --refund-height 15 --data-dir ./data/node1
 ```
+
+## License
+
+Dual-licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in PQChain by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

@@ -2,6 +2,7 @@
 name = "pqchain-wasm"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 description = "Non-custodial WebAssembly client-side signer for PQChain (ML-DSA-65 + SLH-DSA-128f/128s)"
 
 [lib]
