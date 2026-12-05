@@ -4,6 +4,7 @@
     "network": "testnet"
   },
   "online_url": "http://127.0.0.1:8081/rosetta",
+  "coin_supported": true,
   "data_directory": "./rosetta-cli-data",
   "http_timeout": 30,
   "max_retries": 5,
@@ -28,7 +29,6 @@
     "inactive_discrepancy_search_disabled": false,
     "balance_tracking_disabled": false,
     "coin_tracking_disabled": false,
-    "historical_balance_enabled": true,
     "end_conditions": {
       "reconciliation_coverage": {
         "coverage": 0.95,

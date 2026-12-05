@@ -15,6 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Remove Windows-only toolchain override on Linux runner
+        run: rm -f rust-toolchain.toml .cargo/config.toml
+
       - name: Install Rust stable + wasm32 target
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -22,9 +25,6 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: Remove Windows-only toolchain override on Linux runner
-        run: rm -f rust-toolchain.toml .cargo/config.toml
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -44,13 +44,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Remove Windows-only toolchain override on Linux runner
+        run: rm -f rust-toolchain.toml .cargo/config.toml
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: Remove Windows-only toolchain override on Linux runner
-        run: rm -f rust-toolchain.toml .cargo/config.toml
 
       - name: Build pqchain release binary
         run: cargo build --release
@@ -58,17 +58,18 @@ jobs:
       - name: Run embedded Rosetta v1.4.13 full reconciliation test
         run: cargo test --release --test pqchain_tests p5_rosetta_v1_4_13_conformance_and_balance_reconciliation
 
-      - name: Install Coinbase Mesh / rosetta-cli
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: Install Coinbase Mesh / rosetta-cli (pinned)
         run: |
-          curl -sSfL https://raw.githubusercontent.com/coinbase/mesh-cli/master/scripts/install.sh | sh -s -- -b /usr/local/bin
-        continue-on-error: true
+          go install github.com/coinbase/rosetta-cli@v0.10.4
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Run rosetta-cli check:data against live PQChain node
         run: |
-          if ! command -v rosetta-cli >/dev/null 2>&1; then
-            echo "rosetta-cli not available on PATH; embedded reconciliation test already passed."
-            exit 0
-          fi
           mkdir -p /tmp/pqchain-rosetta
           ./target/release/pqchain wallet new --name miner --scheme ml-dsa-65 --data-dir /tmp/pqchain-rosetta
           MINER_ADDR=$(./target/release/pqchain wallet list --data-dir /tmp/pqchain-rosetta | awk '{print $5}')
@@ -85,7 +86,8 @@ jobs:
             sleep 0.3
           done
           ./target/release/pqchain mine --address "$MINER_ADDR" --blocks 6 --node http://127.0.0.1:8081 --admin-token ci-rosetta-token
-          rosetta-cli check:data --configuration-file rosetta/rosetta-cli-config.json --end-at-tip
+          # Ends via the config's reconciliation_coverage end condition (95% of accounts reconciled at tip).
+          timeout 300 rosetta-cli check:data --configuration-file rosetta/rosetta-cli-config.json
 
   windows-gnullvm:
     name: Windows (gnullvm release tests)
