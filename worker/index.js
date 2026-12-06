@@ -1,3 +1,5 @@
+import { ogImage, rewritePreviewMeta } from "./og.js";
+
 const ROUTE_MAP = {
   "/": "/index.html",
   "/launch": "/index.html",
@@ -65,6 +67,11 @@ export default {
       return new Response(resp.body, { status: resp.status, headers: outHeaders });
     }
 
+    // Link-preview card: live testnet stats when a seed node is configured, static card otherwise.
+    if (url.pathname === "/og.png" && (request.method === "GET" || request.method === "HEAD")) {
+      return ogImage(request, env, url, seedRpc);
+    }
+
     const mapped = ROUTE_MAP[url.pathname];
     const targetUrl = mapped ? new URL(mapped, url.origin) : url;
 
@@ -77,10 +84,14 @@ export default {
       headers.set("Cache-Control", "public, max-age=3600");
     }
 
-    return new Response(assetResp.body, {
+    const out = new Response(assetResp.body, {
       status: assetResp.status,
       statusText: assetResp.statusText,
       headers,
     });
+    if (targetUrl.pathname === "/index.html" && assetResp.ok) {
+      return rewritePreviewMeta(out, url.origin);
+    }
+    return out;
   },
 };

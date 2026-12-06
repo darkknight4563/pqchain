@@ -1,0 +1,8 @@
+{
+  "name": "pqchain-site-worker",
+  "private": true,
+  "description": "Cloudflare Worker serving site/ (see ../wrangler.jsonc). Install before `npx wrangler deploy`.",
+  "dependencies": {
+    "workers-og": "0.0.27"
+  }
+}

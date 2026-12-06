@@ -6,6 +6,23 @@
   <title>PQChain — Post-Quantum Crypto-Agile Blockchain</title>
   <meta name="description" content="PQChain is a post-quantum Layer-1 UTXO blockchain built in pure Rust with NIST FIPS 204 ML-DSA-65, FIPS 205 SLH-DSA (SPHINCS+), FIPS 203 ML-KEM-768 P2P encryption, witness pruning, SPV proofs, and PQScript." />
   <meta name="theme-color" content="#000000" />
+  <!-- Link preview card (X / Open Graph). The Worker rewrites the absolute URLs to the serving origin
+       and /og.png renders live testnet stats when PUBLIC_SEED_RPC is set, else serves og-static.png. -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="PQChain" />
+  <meta property="og:title" content="PQChain: the ledger built for the quantum era" />
+  <meta property="og:description" content="Post-quantum UTXO Layer-1 in pure safe Rust: ML-DSA-65, SLH-DSA and ML-KEM-768 (NIST FIPS 203/204/205). Testnet, unaudited." />
+  <meta property="og:url" content="https://pqchain.aemasi10.workers.dev/" />
+  <meta property="og:image" content="https://pqchain.aemasi10.workers.dev/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="PQChain: post-quantum UTXO Layer-1. Testnet, Protocol v4, unaudited." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:site" content="@PQChainHQ" />
+  <meta name="twitter:title" content="PQChain: the ledger built for the quantum era" />
+  <meta name="twitter:description" content="Post-quantum UTXO Layer-1 in pure safe Rust: ML-DSA-65, SLH-DSA and ML-KEM-768 (NIST FIPS 203/204/205). Testnet, unaudited." />
+  <meta name="twitter:image" content="https://pqchain.aemasi10.workers.dev/og.png" />
+  <meta name="twitter:image:alt" content="PQChain: post-quantum UTXO Layer-1. Testnet, Protocol v4, unaudited." />
   <style>
     :root {
       --bg: #000;
@@ -443,7 +460,7 @@
         <div class="stat-row reveal">
           <div class="cell">
             <div class="v" id="liveSupply">—</div>
-            <div class="l">Circulating supply</div>
+            <div class="l" id="liveSupplyLabel">Max supply</div>
             <div class="s" id="liveUtxos">Max Cap: 21,000,000 PQC</div>
           </div>
           <div class="cell">
@@ -945,6 +962,7 @@ OP_ENDIF</pre>
         $('liveTxLabel').textContent = 'Transactions to date';
         $('liveTxCount').textContent = (s.chain.total_transactions ?? 0).toLocaleString();
         $('liveTxSub').textContent = `${(s.chain.utxo_count ?? 0).toLocaleString()} active UTXOs`;
+        $('liveSupplyLabel').textContent = 'Circulating supply';
         $('liveSupply').textContent = s.total_supply_formatted;
         $('liveUtxos').textContent = `of 21,000,000 PQC max`;
         $('livePeers').textContent = `${s.peer_count}`;
@@ -965,6 +983,7 @@ OP_ENDIF</pre>
         $('liveTxLabel').textContent = 'BLAKE3 proof-of-work hash rate';
         $('liveTxCount').textContent = '5.61M H/s';
         $('liveTxSub').textContent = 'Measured · single CPU thread';
+        $('liveSupplyLabel').textContent = 'Max supply';
         $('liveSupply').textContent = '21M';
         $('liveUtxos').textContent = '50 PQC / block · 4-yr halving';
         $('livePeers').textContent = 'ML-KEM-768';

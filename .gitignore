@@ -9,3 +9,5 @@ node_identity.json
 *.log
 *.tgz
 .wrangler/
+
+worker/node_modules/
