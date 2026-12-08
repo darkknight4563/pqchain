@@ -375,11 +375,51 @@ async fn handle_peer_connection(
         ));
     }
 
+    if peer_node_id == state.node_id {
+        debug!(
+            peer = %remote_addr,
+            peer_id = %peer_node_id,
+            "closing self-connection detected after authenticated P2P handshake"
+        );
+        state.address_book.write().await.remove(&remote_addr);
+        return Ok(());
+    }
+
     let session_key = format!(
         "{}-{}",
         remote_addr,
         if is_initiator { "out" } else { "in" }
     );
+
+    // Atomically deduplicate by authenticated peer_id and register the peer entry.
+    {
+        let mut peers = state.peers.write().await;
+        if peers.values().any(|p| p.peer_id == peer_node_id) {
+            debug!(
+                peer = %remote_addr,
+                peer_id = %peer_node_id,
+                "closing duplicate P2P connection for already-connected peer_id"
+            );
+            return Ok(());
+        }
+        peers.insert(
+            session_key.clone(),
+            PeerInfo {
+                peer_id: peer_node_id.clone(),
+                remote_addr: remote_addr.clone(),
+                listen_addr: remote_addr.clone(),
+                rpc_addr: String::new(),
+                height: 0,
+                transport_security:
+                    "ML-KEM-768 (FIPS 203) + ML-DSA-65 Auth (FIPS 204) + ChaCha20-Poly1305"
+                        .to_string(),
+                authenticated: true,
+                identity_public_key_hex: hex::encode(&peer_identity_pk),
+                connected_at_utc: chrono::Utc::now().to_rfc3339(),
+            },
+        );
+    }
+
     info!(
         peer = %remote_addr,
         peer_id = %peer_node_id,
@@ -419,27 +459,6 @@ async fn handle_peer_connection(
             }
         }
     });
-
-    // Register authenticated peer entry.
-    {
-        let mut peers = state.peers.write().await;
-        peers.insert(
-            session_key.clone(),
-            PeerInfo {
-                peer_id: peer_node_id.clone(),
-                remote_addr: remote_addr.clone(),
-                listen_addr: remote_addr.clone(),
-                rpc_addr: String::new(),
-                height: 0,
-                transport_security:
-                    "ML-KEM-768 (FIPS 203) + ML-DSA-65 Auth (FIPS 204) + ChaCha20-Poly1305"
-                        .to_string(),
-                authenticated: true,
-                identity_public_key_hex: hex::encode(&peer_identity_pk),
-                connected_at_utc: chrono::Utc::now().to_rfc3339(),
-            },
-        );
-    }
 
     // Send our Hello message + initial GetPeers discovery request immediately after auth succeeds.
     let hello = {
