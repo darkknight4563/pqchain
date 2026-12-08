@@ -90,11 +90,16 @@ pub struct WalletSummary {
 }
 
 impl WalletFile {
+    /// Decode and return the wallet's public key bytes without decrypting its secret key.
+    pub fn public_key_bytes(&self) -> Result<Vec<u8>> {
+        hex::decode(&self.public_key_hex)
+            .map_err(|e| PqChainError::Wallet(format!("invalid public key hex: {e}")))
+    }
+
     /// Decrypt and return the post-quantum keypair using an explicit passphrase (for password-protected
     /// wallets) or the local seal key / `PQCHAIN_WALLET_PASSWORD` fallback.
     pub fn to_keypair_with_password(&self, password: Option<&str>) -> Result<PqKeypair> {
-        let pk = hex::decode(&self.public_key_hex)
-            .map_err(|e| PqChainError::Wallet(format!("invalid public key hex: {e}")))?;
+        let pk = self.public_key_bytes()?;
 
         if !self.encrypted {
             let sk = hex::decode(&self.secret_key_hex)

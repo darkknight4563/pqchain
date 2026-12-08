@@ -760,8 +760,7 @@ async fn post_contract_multisig(
     let mut keys = Vec::with_capacity(req.wallets.len());
     for name in &req.wallets {
         let wf = load_wallet(&state.data_dir, name)?;
-        let kp = wf.to_keypair()?;
-        keys.push((kp.scheme, kp.public_key.clone()));
+        keys.push((wf.scheme, wf.public_key_bytes()?));
     }
     let script = PqScript::multisig(req.threshold, keys)?;
     Ok(Json(serde_json::json!({
@@ -784,8 +783,7 @@ async fn post_contract_timelock(
     Json(req): Json<TimelockContractRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let wf = load_wallet(&state.data_dir, &req.owner_wallet)?;
-    let kp = wf.to_keypair()?;
-    let script = PqScript::timelock(req.unlock_height, kp.scheme, kp.public_key.clone())?;
+    let script = PqScript::timelock(req.unlock_height, wf.scheme, wf.public_key_bytes()?)?;
     Ok(Json(serde_json::json!({
         "kind": "timelock",
         "address": script.address(),
@@ -810,16 +808,14 @@ async fn post_contract_htlc(
 ) -> Result<impl IntoResponse, ApiError> {
     let s_wf = load_wallet(&state.data_dir, &req.sender_wallet)?;
     let r_wf = load_wallet(&state.data_dir, &req.recipient_wallet)?;
-    let s_kp = s_wf.to_keypair()?;
-    let r_kp = r_wf.to_keypair()?;
     let secret_hash = sha3_hash_lock(req.secret.as_bytes());
     let script = PqScript::htlc(
         secret_hash,
-        r_kp.scheme,
-        r_kp.public_key.clone(),
+        r_wf.scheme,
+        r_wf.public_key_bytes()?,
         req.refund_height,
-        s_kp.scheme,
-        s_kp.public_key.clone(),
+        s_wf.scheme,
+        s_wf.public_key_bytes()?,
     )?;
     Ok(Json(serde_json::json!({
         "kind": "htlc",

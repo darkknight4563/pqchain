@@ -1,0 +1,23 @@
+{
+  "network_name": "testnet",
+  "initial_difficulty_bits": 16,
+  "target_block_time_secs": 60,
+  "difficulty_adjustment_interval": 10,
+  "fixed_difficulty": false,
+  "initial_block_reward": 5000000000,
+  "halving_interval": 210000,
+  "treasury": {
+    "address": "pq1qsgdt9hy3zqg7yf5ypfzq95h9jenn8ys3lpn4ww9dmk5gw08et96su7jlrr",
+    "share_bps": 1000,
+    "sunset_height": 420000
+  },
+  "coinbase_maturity": 100,
+  "max_tx_bytes": 131072,
+  "max_block_weight": 4000000,
+  "min_relay_fee_per_kw": 1000,
+  "max_mempool_bytes": 8388608,
+  "seed_nodes": [
+    "seed1.pqchain.net:19001",
+    "seed2.pqchain.net:19001"
+  ]
+}

@@ -771,21 +771,19 @@ async fn run(cli: Cli) -> Result<()> {
                 let mut keys = Vec::new();
                 for name in wallets.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                     let wf = load_wallet(&data_dir, name)?;
-                    let kp = wf.to_keypair()?;
-                    keys.push((kp.scheme, kp.public_key.clone()));
+                    keys.push((wf.scheme, wf.public_key_bytes()?));
                 }
+                let total = keys.len();
                 let script = PqScript::multisig(threshold, keys)?;
-                println!(
-                    "PQScript Cross-Family {}-of-{} Multisig Contract",
-                    threshold,
-                    script.ops.len()
-                );
+                let script_json = serde_json::to_string(&script)?;
+                println!("PQScript Cross-Family {threshold}-of-{total} Multisig Contract");
                 println!("  Address     : {}", script.address());
                 println!("  Script Hash : {}", script.script_hash());
                 println!("  Disassembly :");
                 for line in script.disassemble() {
                     println!("    {line}");
                 }
+                println!("  Redeem JSON : {script_json}");
             }
             ContractAction::Timelock {
                 owner,
@@ -793,8 +791,7 @@ async fn run(cli: Cli) -> Result<()> {
                 data_dir,
             } => {
                 let wf = load_wallet(&data_dir, &owner)?;
-                let kp = wf.to_keypair()?;
-                let script = PqScript::timelock(unlock_height, kp.scheme, kp.public_key.clone())?;
+                let script = PqScript::timelock(unlock_height, wf.scheme, wf.public_key_bytes()?)?;
                 println!("PQScript CLTV Timelock Vault (unlocks at height >= {unlock_height})");
                 println!("  Address     : {}", script.address());
                 println!("  Script Hash : {}", script.script_hash());
@@ -812,16 +809,14 @@ async fn run(cli: Cli) -> Result<()> {
             } => {
                 let s_wf = load_wallet(&data_dir, &sender)?;
                 let r_wf = load_wallet(&data_dir, &recipient)?;
-                let s_kp = s_wf.to_keypair()?;
-                let r_kp = r_wf.to_keypair()?;
                 let secret_hash = sha3_hash_lock(secret.as_bytes());
                 let script = PqScript::htlc(
                     secret_hash,
-                    r_kp.scheme,
-                    r_kp.public_key.clone(),
+                    r_wf.scheme,
+                    r_wf.public_key_bytes()?,
                     refund_height,
-                    s_kp.scheme,
-                    s_kp.public_key.clone(),
+                    s_wf.scheme,
+                    s_wf.public_key_bytes()?,
                 )?;
                 println!("PQScript SHA3-256 HTLC Contract");
                 println!("  Address      : {}", script.address());
