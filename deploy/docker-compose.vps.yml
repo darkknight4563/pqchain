@@ -23,6 +23,7 @@ services:
       - --advertise-p2p=${PQCHAIN_ADVERTISE_P2P:-}
       - --faucet-wallet=${PQCHAIN_FAUCET_WALLET:-}
       - --mine=${PQCHAIN_MINE_ADDRESS:-}
+      - --mine-threads=${PQCHAIN_MINE_THREADS:-1}
       - --treasury-address=${PQCHAIN_TREASURY_ADDRESS:-}
       - --treasury-bps=${PQCHAIN_TREASURY_BPS:-0}
       - --treasury-sunset=${PQCHAIN_TREASURY_SUNSET:-420000}

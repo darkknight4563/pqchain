@@ -22,6 +22,8 @@ export function isAllowedPublicRpcPath(pathname, method) {
       pathname === "/api/peers" ||
       pathname === "/api/bench" ||
       pathname === "/api/faucet/status" ||
+      pathname === "/api/mining/template" ||
+      pathname === "/api/stratum/stats" ||
       pathname.startsWith("/api/tx/") ||
       pathname.startsWith("/api/address/") ||
       pathname.startsWith("/api/spv/proof/")
@@ -31,6 +33,9 @@ export function isAllowedPublicRpcPath(pathname, method) {
     return (
       pathname === "/api/tx" ||
       pathname === "/api/spv/verify" ||
+      pathname === "/api/mining/template" ||
+      pathname === "/api/mining/submit" ||
+      pathname === "/api/submitblock" ||
       pathname === "/rosetta/call" ||
       pathname === "/rosetta/search/transactions"
     );

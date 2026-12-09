@@ -4,11 +4,13 @@ use pqchain::chain::{ChainConfig, TreasuryConfig, build_genesis_block_for_config
 use pqchain::crypto::{SignatureScheme, decode_address, run_crypto_benchmarks};
 use pqchain::error::{PqChainError, Result};
 use pqchain::faucet::FaucetConfig;
+use pqchain::mining::{mine_block_template_parallel, resolve_mining_threads};
 use pqchain::node::{NodeOptions, NodeState};
 use pqchain::script::{PqScript, sha3_hash_lock};
 use pqchain::spv::{SpvProof, verify_spv_proof};
+use pqchain::stratum::{StratumConfig, run_stratum_miner_client};
 use pqchain::types::{
-    COIN, DEFAULT_DIFFICULTY_BITS, HALVING_INTERVAL, Hash256, TARGET_BLOCK_TIME_SECS, Utxo,
+    Block, COIN, DEFAULT_DIFFICULTY_BITS, HALVING_INTERVAL, Hash256, TARGET_BLOCK_TIME_SECS, Utxo,
     format_pqc,
 };
 use pqchain::wallet::{
@@ -105,6 +107,18 @@ enum Commands {
         /// Per-address and per-IP faucet cooldown window in seconds (default 3600)
         #[arg(long, default_value_t = 3600)]
         faucet_cooldown_secs: u64,
+        /// Number of CPU worker threads for built-in BLAKE3 mining (default 1; 0 = all CPU cores)
+        #[arg(long, default_value_t = 1)]
+        mine_threads: usize,
+        /// Optional Stratum v1 TCP mining pool bind address (e.g. 0.0.0.0:3333; OFF by default)
+        #[arg(long)]
+        stratum: Option<String>,
+        /// Pool payout pq1... address for Stratum v1 blocks (defaults to --mine address if omitted)
+        #[arg(long)]
+        stratum_address: Option<String>,
+        /// Stratum v1 share difficulty in equivalent leading zero bits (default 18)
+        #[arg(long, default_value_t = 18)]
+        stratum_share_diff: u32,
     },
 
     /// Generate a deterministic public testnet/mainnet network config JSON and inspect its genesis hash
@@ -179,6 +193,28 @@ enum Commands {
         /// Admin bearer token (falls back to PQCHAIN_ADMIN_TOKEN env var)
         #[arg(long)]
         admin_token: Option<String>,
+    },
+
+    /// Standalone multi-core BLAKE3 miner (via HTTP getblocktemplate/submitblock or Stratum v1 pool)
+    Miner {
+        /// Payout pq1... address (ML-DSA-65, SLH-DSA, or PQScript)
+        #[arg(long)]
+        address: String,
+        /// Node HTTP RPC URL for getblocktemplate/submitblock mining (ignored when --stratum is set)
+        #[arg(long, default_value = "https://seed1.pqchain.net")]
+        node: String,
+        /// Optional Stratum v1 pool URL (e.g. stratum+tcp://pool.pqchain.net:3333)
+        #[arg(long)]
+        stratum: Option<String>,
+        /// Optional worker rig name appended to payout address in Stratum mode (e.g. rig1)
+        #[arg(long, default_value = "worker1")]
+        worker: String,
+        /// Number of CPU mining threads (0 = auto-detect all available CPU cores)
+        #[arg(long, default_value_t = 0)]
+        threads: usize,
+        /// Optional coinbase memo in HTTP template mode
+        #[arg(long)]
+        memo: Option<String>,
     },
 
     /// Query chain status, scheme UTXO distribution, and connected ML-KEM-768 peers
@@ -321,6 +357,10 @@ async fn run(cli: Cli) -> Result<()> {
             faucet_wallet,
             faucet_amount_pqc,
             faucet_cooldown_secs,
+            mine_threads,
+            stratum,
+            stratum_address,
+            stratum_share_diff,
         } => {
             let mine = mine.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
             if let Some(ref addr) = mine {
@@ -356,6 +396,27 @@ async fn run(cli: Cli) -> Result<()> {
                     cooldown_secs: faucet_cooldown_secs.max(1),
                     ..FaucetConfig::default()
                 });
+            let stratum_cfg = stratum
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|listen_addr| -> Result<StratumConfig> {
+                    let pool_address = stratum_address
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| mine.clone())
+                        .ok_or_else(|| {
+                            PqChainError::InvalidAddress(
+                                "--stratum requires --stratum-address <pq1...> (or --mine <pq1...>)"
+                                    .to_string(),
+                            )
+                        })?;
+                    Ok(StratumConfig {
+                        listen_addr,
+                        pool_address,
+                        share_difficulty_bits: stratum_share_diff,
+                    })
+                })
+                .transpose()?;
             let options = NodeOptions {
                 node_key_passphrase: resolved_passphrase,
                 pinned_peers,
@@ -364,6 +425,8 @@ async fn run(cli: Cli) -> Result<()> {
                 allow_private_webhooks,
                 advertise_p2p_addr: advertise_p2p.filter(|s| !s.trim().is_empty()),
                 faucet,
+                mining_threads: mine_threads,
+                stratum: stratum_cfg,
                 ..NodeOptions::default()
             };
             let chain_config = if let Some(path) = config_path {
@@ -648,6 +711,126 @@ async fn run(cli: Cli) -> Result<()> {
                         b["difficulty_bits"],
                         b["size_bytes"]
                     );
+                }
+            }
+        }
+
+        Commands::Miner {
+            address,
+            node,
+            stratum,
+            worker,
+            threads,
+            memo,
+        } => {
+            decode_address(&address)?;
+            if let Some(stratum_url) = stratum.filter(|s| !s.trim().is_empty()) {
+                run_stratum_miner_client(&stratum_url, &address, &worker, threads).await?;
+                return Ok(());
+            }
+
+            let base = node.trim_end_matches('/').to_string();
+            let thread_count = resolve_mining_threads(threads);
+            let client = reqwest::Client::new();
+            println!(
+                "PQChain Multi-Core BLAKE3 Miner ({thread_count} thread(s)) -> {base} (payout: {address})"
+            );
+
+            loop {
+                let tpl_resp = client
+                    .post(format!("{base}/api/mining/template"))
+                    .json(&serde_json::json!({
+                        "address": address,
+                        "memo": memo.clone().unwrap_or_else(|| format!("pqchain-miner/{worker}")),
+                    }))
+                    .send()
+                    .await
+                    .map_err(|e| PqChainError::Network(e.to_string()))?;
+
+                if !tpl_resp.status().is_success() {
+                    let err_txt = tpl_resp.text().await.unwrap_or_default();
+                    eprintln!("Template fetch failed: {err_txt}; retrying in 3s...");
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    continue;
+                }
+                let tpl_json: serde_json::Value = tpl_resp
+                    .json()
+                    .await
+                    .map_err(|e| PqChainError::Network(e.to_string()))?;
+                let template: Block = serde_json::from_value(tpl_json["block"].clone())?;
+                let height = template.header.height;
+                let prev_hash_str = template.header.prev_hash.to_hex();
+                let diff_bits = template.header.difficulty_bits();
+
+                println!(
+                    "Mining block #{height} (diff={diff_bits} bits, txs={}, threads={thread_count})...",
+                    template.transactions.len()
+                );
+
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let watch_cancel = std::sync::Arc::clone(&cancel);
+                let watch_client = client.clone();
+                let watch_url = format!("{base}/api/status");
+                let expected_tip = prev_hash_str.clone();
+                let watcher = tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        if watch_cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
+                        if let Ok(r) = watch_client.get(&watch_url).send().await
+                            && let Ok(v) = r.json::<serde_json::Value>().await
+                            && let Some(tip) = v["chain"]["tip_hash"].as_str()
+                            && tip != expected_tip
+                        {
+                            watch_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                });
+
+                let mine_cancel = std::sync::Arc::clone(&cancel);
+                let solved = tokio::task::spawn_blocking(move || {
+                    mine_block_template_parallel(
+                        template,
+                        thread_count,
+                        Some(mine_cancel.as_ref()),
+                        None,
+                    )
+                })
+                .await
+                .map_err(|e| PqChainError::Network(format!("miner thread join error: {e}")))?;
+
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                watcher.abort();
+
+                let Some((block, stats)) = solved else {
+                    println!("Tip advanced on network; refreshing template...");
+                    continue;
+                };
+
+                let submit_resp = client
+                    .post(format!("{base}/api/mining/submit"))
+                    .json(&block)
+                    .send()
+                    .await
+                    .map_err(|e| PqChainError::Network(e.to_string()))?;
+                let status = submit_resp.status();
+                let body: serde_json::Value = submit_resp
+                    .json()
+                    .await
+                    .unwrap_or_else(|_| serde_json::json!({}));
+                if status.is_success() {
+                    println!(
+                        "ACCEPTED block #{height} hash={} ({:.2} MH/s across {} threads, {} hashes in {} ms)",
+                        body["hash"].as_str().unwrap_or(""),
+                        stats.hashrate_hps / 1_000_000.0,
+                        stats.threads,
+                        stats.hashes,
+                        stats.elapsed_ms,
+                    );
+                } else {
+                    eprintln!("Block #{height} rejected ({status}): {body}");
                 }
             }
         }

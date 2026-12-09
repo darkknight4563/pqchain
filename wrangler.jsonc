@@ -10,7 +10,8 @@
     { "pattern": "www.pqchain.net", "custom_domain": true }
   ],
   "vars": {
-    "PUBLIC_SEED_RPC": "https://seed1.pqchain.net"
+    "PUBLIC_SEED_RPC": "https://seed1.pqchain.net",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGoJpgD4naFZx37y"
   },
   "assets": {
     "directory": "./site",

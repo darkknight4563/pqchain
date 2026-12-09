@@ -1,13 +1,14 @@
 use crate::crypto::{
-    ML_KEM_768_CT_LEN, ML_KEM_768_EK_LEN, SignatureScheme, constant_time_eq, encode_address,
-    run_crypto_benchmarks,
+    ML_KEM_768_CT_LEN, ML_KEM_768_EK_LEN, SignatureScheme, constant_time_eq, decode_address,
+    encode_address, run_crypto_benchmarks,
 };
 use crate::error::PqChainError;
+use crate::mining::{header_prefix_bytes, resolve_mining_threads};
 use crate::node::NodeState;
 use crate::rosetta::rosetta_router;
 use crate::script::{PqScript, sha3_hash_lock};
 use crate::spv::{SpvProof, verify_spv_proof};
-use crate::types::{Block, COIN, Hash256, Transaction, format_pqc};
+use crate::types::{Block, COIN, Hash256, PROTOCOL_VERSION, Transaction, format_pqc};
 use crate::wallet::{
     build_and_sign_transaction, build_script_spend_transaction, create_wallet, list_wallets,
     load_wallet,
@@ -182,6 +183,13 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/webhooks", get(get_webhooks))
         .route("/api/webhooks/deliveries", get(get_webhook_deliveries))
         .route("/api/faucet/status", get(get_faucet_status))
+        .route(
+            "/api/mining/template",
+            get(get_mining_template).post(post_mining_template),
+        )
+        .route("/api/mining/submit", post(post_submit_block))
+        .route("/api/submitblock", post(post_submit_block))
+        .route("/api/stratum/stats", get(get_stratum_stats))
         .route("/api/bench", get(get_bench))
         .merge(rosetta_router())
         .layer(public_cors);
@@ -275,6 +283,8 @@ async fn get_status(State(state): State<Arc<NodeState>>) -> impl IntoResponse {
     };
     let peers = state.list_peers().await;
     let auto_mine = state.auto_mine_address.read().await.clone();
+    let mining_hashrate_hps = *state.last_hashrate_hps.read().await;
+    let mining_threads = resolve_mining_threads(state.options.mining_threads);
 
     let signature_schemes: Vec<SupportedSchemeInfo> = SignatureScheme::SIGNING_SCHEMES
         .iter()
@@ -300,6 +310,9 @@ async fn get_status(State(state): State<Arc<NodeState>>) -> impl IntoResponse {
         "p2p_addr": state.p2p_listen_addr,
         "rpc_addr": state.rpc_listen_addr,
         "auto_mine_address": auto_mine,
+        "mining_threads": mining_threads,
+        "mining_hashrate_hps": mining_hashrate_hps,
+        "stratum_enabled": state.stratum.is_some(),
         "peer_count": peers.len(),
         "rpc_security": {
             "admin_auth_configured": state.options.admin_token.as_deref().is_some_and(|t| !t.is_empty()),
@@ -1083,4 +1096,105 @@ async fn get_bench() -> Result<impl IntoResponse, ApiError> {
         .await
         .map_err(|e| PqChainError::Crypto(format!("benchmark task failed: {e}")))??;
     Ok(Json(report))
+}
+
+#[derive(Deserialize)]
+struct MiningTemplateQuery {
+    address: String,
+    #[serde(default)]
+    memo: Option<String>,
+}
+
+async fn build_mining_template_json(
+    state: &Arc<NodeState>,
+    address: &str,
+    memo: Option<String>,
+) -> Result<serde_json::Value, ApiError> {
+    let (scheme, recipient_hash) = decode_address(address.trim())?;
+    let (block, subsidy_quanta) = {
+        let chain = state.chain.read().await;
+        let blk = chain.create_block_template(scheme, recipient_hash, memo);
+        let sub = chain.config.block_subsidy(blk.header.height);
+        (blk, sub)
+    };
+    let prefix = header_prefix_bytes(&block.header);
+    let target_hex = block
+        .header
+        .target()
+        .map(|t| hex::encode(t.to_be_bytes()))
+        .unwrap_or_default();
+    let coinbase_total: u64 = block
+        .transactions
+        .first()
+        .map(|tx| tx.outputs.iter().map(|o| o.amount).sum())
+        .unwrap_or(0);
+    let total_fees_quanta = coinbase_total.saturating_sub(subsidy_quanta);
+    Ok(serde_json::json!({
+        "protocol_version": PROTOCOL_VERSION,
+        "height": block.header.height,
+        "prev_hash": block.header.prev_hash,
+        "compact_target": format!("0x{:08x}", block.header.compact_target),
+        "difficulty_bits": block.header.difficulty_bits(),
+        "target_hex": target_hex,
+        "header_prefix_hex": hex::encode(prefix),
+        "subsidy_quanta": subsidy_quanta,
+        "total_fees_quanta": total_fees_quanta,
+        "tx_count": block.transactions.len(),
+        "block": block,
+    }))
+}
+
+async fn get_mining_template(
+    State(state): State<Arc<NodeState>>,
+    Query(q): Query<MiningTemplateQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(Json(
+        build_mining_template_json(&state, &q.address, q.memo).await?,
+    ))
+}
+
+async fn post_mining_template(
+    State(state): State<Arc<NodeState>>,
+    Json(req): Json<MiningTemplateQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(Json(
+        build_mining_template_json(&state, &req.address, req.memo).await?,
+    ))
+}
+
+async fn post_submit_block(
+    State(state): State<Arc<NodeState>>,
+    Json(block): Json<Block>,
+) -> Result<impl IntoResponse, ApiError> {
+    let height = block.header.height;
+    let hash = block.hash();
+    let tx_count = block.transactions.len();
+    state.accept_block(block, None).await?;
+    Ok(Json(serde_json::json!({
+        "accepted": true,
+        "height": height,
+        "hash": hash,
+        "tx_count": tx_count,
+    })))
+}
+
+async fn get_stratum_stats(State(state): State<Arc<NodeState>>) -> impl IntoResponse {
+    let cur_h = state.chain.read().await.height();
+    if let Some(ref stratum) = state.stratum {
+        Json(serde_json::to_value(stratum.stats(cur_h).await).unwrap_or_default())
+    } else {
+        Json(serde_json::json!({
+            "enabled": false,
+            "listen_addr": null,
+            "pool_address": null,
+            "share_difficulty_bits": 0,
+            "connected_workers": 0,
+            "current_job_id": null,
+            "current_height": cur_h,
+            "total_accepted_shares": 0,
+            "total_rejected_shares": 0,
+            "blocks_found": 0,
+            "workers": []
+        }))
+    }
 }

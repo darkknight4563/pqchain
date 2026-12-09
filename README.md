@@ -42,6 +42,23 @@ docker exec pqchain-miner pqchain balance --address <YOUR_PQ1_ADDRESS> --node ht
 - **Live Block Explorer (seed1):** https://seed1.pqchain.net
 - **Non-Custodial Browser Wallet & Testnet Faucet:** https://pqchain.net/wallet
 
+### 4. Multi-Core Standalone Miner (`getblocktemplate` & Stratum v1 Pool)
+Mine across **all CPU cores** (`--threads 0`) directly against any PQChain node or Stratum v1 pool without syncing a separate node:
+```bash
+# Multi-core remote mining via HTTP getblocktemplate / submitblock
+docker run --rm ghcr.io/darkknight4563/pqchain:latest \
+  miner --address <YOUR_PQ1_ADDRESS> --node https://seed1.pqchain.net --threads 0
+
+# Or enable multi-core mining on your full node (--mine-threads 0 = all CPU cores)
+# and/or host a Stratum v1 TCP mining pool on port 3333:
+pqchain node --config /etc/pqchain/testnet.json \
+  --mine <YOUR_PQ1_ADDRESS> --mine-threads 0 \
+  --stratum 0.0.0.0:3333 --stratum-address <POOL_PQ1_ADDRESS> --stratum-share-diff 18
+
+# Connect workers to a Stratum v1 pool:
+pqchain miner --address <YOUR_PQ1_ADDRESS> --stratum stratum+tcp://<POOL_HOST>:3333 --worker rig1 --threads 0
+```
+
 ## Cryptographic Stack
 
 | Layer | Algorithm | Standard | Footprint & Security Notes |

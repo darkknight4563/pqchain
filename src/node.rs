@@ -1,10 +1,12 @@
-use crate::chain::{Blockchain, ChainConfig, PruneReport, mine_block_template};
+use crate::chain::{Blockchain, ChainConfig, PruneReport};
 use crate::crypto::{NodeIdentity, SignatureScheme, decode_address, encode_address};
 use crate::error::{PqChainError, Result};
 use crate::faucet::{FaucetConfig, FaucetService};
+use crate::mining::{mine_block_template_parallel, resolve_mining_threads};
 use crate::p2p::{P2pMessage, PeerInfo, connect_to_peer, start_p2p_listener};
 use crate::spv::SpvProof;
 use crate::storage::{ChainStore, open_or_migrate_store};
+use crate::stratum::{StratumConfig, StratumServer};
 use crate::types::{Block, Hash256, Transaction};
 use crate::webhooks::{WebhookManager, lookup_mempool_spent};
 use serde::{Deserialize, Serialize};
@@ -12,7 +14,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{RwLock, broadcast};
 use tracing::{debug, info, warn};
@@ -56,6 +58,10 @@ pub struct NodeOptions {
     pub max_outbound_peers: usize,
     /// Optional rate-limited testnet faucet configuration (disabled when `None`).
     pub faucet: Option<FaucetConfig>,
+    /// Number of CPU worker threads for built-in BLAKE3 mining (`0` = auto-detect all cores).
+    pub mining_threads: usize,
+    /// Optional embedded Stratum v1 TCP mining pool server (disabled when `None`).
+    pub stratum: Option<StratumConfig>,
 }
 
 impl Default for NodeOptions {
@@ -72,6 +78,8 @@ impl Default for NodeOptions {
             advertise_p2p_addr: None,
             max_outbound_peers: 8,
             faucet: None,
+            mining_threads: 1,
+            stratum: None,
         }
     }
 }
@@ -93,8 +101,11 @@ pub struct NodeState {
     pub p2p_tx: broadcast::Sender<(Option<String>, P2pMessage)>,
     pub mining_cancel: Arc<AtomicBool>,
     pub auto_mine_address: RwLock<Option<String>>,
+    pub last_hashrate_hps: RwLock<f64>,
+    pub total_hashes_mined: Arc<AtomicU64>,
     pub webhooks: Arc<WebhookManager>,
     pub faucet: Option<Arc<FaucetService>>,
+    pub stratum: Option<Arc<StratumServer>>,
 }
 
 fn load_address_book(path: &Path) -> HashMap<String, PeerAddressEntry> {
@@ -171,6 +182,10 @@ impl NodeState {
             Some(f_cfg) => Some(FaucetService::init(&data_dir, f_cfg)?),
             None => None,
         };
+        let stratum = match options.stratum.clone() {
+            Some(s_cfg) => Some(StratumServer::init(s_cfg)?),
+            None => None,
+        };
         let address_book = load_address_book(&peers_path);
 
         Ok(Arc::new(Self {
@@ -190,8 +205,11 @@ impl NodeState {
             p2p_tx,
             mining_cancel: Arc::new(AtomicBool::new(false)),
             auto_mine_address: RwLock::new(auto_mine_address),
+            last_hashrate_hps: RwLock::new(0.0),
+            total_hashes_mined: Arc::new(AtomicU64::new(0)),
             webhooks,
             faucet,
+            stratum,
         }))
     }
 
@@ -509,11 +527,16 @@ impl NodeState {
             chain.create_block_template(miner_scheme, recipient_hash, memo)
         };
 
-        let mined = tokio::task::spawn_blocking(move || mine_block_template(template, None))
-            .await
-            .map_err(|e| PqChainError::Network(format!("mining task join error: {e}")))?
-            .ok_or_else(|| PqChainError::InvalidBlock("mining cancelled".to_string()))?;
+        let threads = resolve_mining_threads(self.options.mining_threads);
+        let hashes_counter = Arc::clone(&self.total_hashes_mined);
+        let (mined, stats) = tokio::task::spawn_blocking(move || {
+            mine_block_template_parallel(template, threads, None, Some(hashes_counter.as_ref()))
+        })
+        .await
+        .map_err(|e| PqChainError::Network(format!("mining task join error: {e}")))?
+        .ok_or_else(|| PqChainError::InvalidBlock("mining cancelled".to_string()))?;
 
+        *self.last_hashrate_hps.write().await = stats.hashrate_hps;
         self.accept_block(mined.clone(), None).await?;
         Ok(mined)
     }
@@ -556,6 +579,11 @@ impl NodeState {
                 discovery_state.dial_known_peers().await;
             }
         });
+
+        // Start optional embedded Stratum v1 TCP mining pool server.
+        if let Some(ref stratum) = self.stratum {
+            stratum.start(Arc::clone(self)).await?;
+        }
 
         // Background auto-miner loop (active whenever `auto_mine_address` is Some)
         let state = Arc::clone(self);
@@ -606,14 +634,22 @@ impl NodeState {
                     )
                 };
                 let cancel_flag = Arc::clone(&state.mining_cancel);
+                let hashes_counter = Arc::clone(&state.total_hashes_mined);
+                let threads = resolve_mining_threads(state.options.mining_threads);
                 let mined = tokio::task::spawn_blocking(move || {
-                    mine_block_template(template, Some(cancel_flag.as_ref()))
+                    mine_block_template_parallel(
+                        template,
+                        threads,
+                        Some(cancel_flag.as_ref()),
+                        Some(hashes_counter.as_ref()),
+                    )
                 })
                 .await
                 .ok()
                 .flatten();
 
-                if let Some(block) = mined {
+                if let Some((block, stats)) = mined {
+                    *state.last_hashrate_hps.write().await = stats.hashrate_hps;
                     match state.accept_block(block, None).await {
                         Ok(_) => {}
                         Err(e) => {

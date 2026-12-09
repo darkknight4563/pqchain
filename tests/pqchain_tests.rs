@@ -4071,3 +4071,291 @@ async fn p5_rosetta_v1_4_13_conformance_and_balance_reconciliation() {
     srv.abort();
     let _ = std::fs::remove_dir_all(&tmp_root);
 }
+
+#[tokio::test]
+async fn mining_parallel_blake3_gbt_and_submitblock_e2e() {
+    use pqchain::mining::{
+        build_prefix_hasher, header_prefix_bytes, mine_block_template_parallel,
+        pow_hash_from_prefix,
+    };
+    use pqchain::types::Block;
+
+    let tmp_root = std::env::temp_dir().join(format!(
+        "pqchain_test_gbt_parallel_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_root);
+
+    let rpc_addr = format!("127.0.0.1:{}", find_free_port().await);
+    let base = format!("http://{rpc_addr}");
+    let state = NodeState::new_with_options(
+        tmp_root.clone(),
+        format!("127.0.0.1:{}", find_free_port().await),
+        rpc_addr.clone(),
+        fast_config(),
+        None,
+        NodeOptions {
+            admin_token: Some("gbt-admin-only-token".to_string()),
+            mining_threads: 4,
+            ..NodeOptions::default()
+        },
+    )
+    .unwrap();
+
+    let listener = tokio::net::TcpListener::bind(&rpc_addr).await.unwrap();
+    let srv = tokio::spawn(async move {
+        axum::serve(listener, pqchain::api::build_router(state))
+            .await
+            .unwrap();
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    let miner_kp = PqKeypair::generate_with_scheme(SignatureScheme::MlDsa65).unwrap();
+    let miner_addr = miner_kp.address();
+    let client = reqwest::Client::new();
+
+    // 1. Fetch a public block template with NO admin token required.
+    let tpl_resp = client
+        .get(format!("{base}/api/mining/template?address={miner_addr}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tpl_resp.status(), reqwest::StatusCode::OK);
+    let tpl_json: serde_json::Value = tpl_resp.json().await.unwrap();
+    assert_eq!(tpl_json["height"].as_u64(), Some(1));
+    assert_eq!(tpl_json["header_prefix_hex"].as_str().unwrap().len(), 240);
+
+    let mut template: Block = serde_json::from_value(tpl_json["block"].clone()).unwrap();
+
+    // 2. Verify pre-hashed prefix BLAKE3 matches BlockHeader::pow_hash() bit-for-bit.
+    let prefix = header_prefix_bytes(&template.header);
+    let prefix_hasher = build_prefix_hasher(&prefix);
+    for sample_nonce in [0u64, 1, 42, 0xdead_beef_cafe_babe] {
+        template.header.nonce = sample_nonce;
+        assert_eq!(
+            pow_hash_from_prefix(&prefix_hasher, sample_nonce),
+            template.header.pow_hash()
+        );
+    }
+    template.header.nonce = 0;
+
+    // 3. Submitting an unsolved / tampered block must be rejected with 400 Bad Request.
+    let mut bad_block = template.clone();
+    bad_block.header.compact_target = 0x1800ffff;
+    let bad_resp = client
+        .post(format!("{base}/api/mining/submit"))
+        .json(&bad_block)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    // 4. Mine across 4 CPU threads and submit via /api/mining/submit (no admin token).
+    let (solved, stats) = mine_block_template_parallel(template, 4, None, None).unwrap();
+    assert!(solved.header.meets_difficulty());
+    assert_eq!(stats.threads, 4);
+    assert!(stats.hashes >= 1);
+
+    let submit_resp = client
+        .post(format!("{base}/api/mining/submit"))
+        .json(&solved)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(submit_resp.status(), reqwest::StatusCode::OK);
+    let submit_json: serde_json::Value = submit_resp.json().await.unwrap();
+    assert_eq!(submit_json["accepted"], serde_json::json!(true));
+    assert_eq!(submit_json["height"].as_u64(), Some(1));
+
+    // 5. Verify chain height advanced and miner address holds the block reward.
+    let addr_json: serde_json::Value = client
+        .get(format!("{base}/api/address/{miner_addr}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(addr_json["balance_quanta"].as_u64().unwrap() > 0);
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&tmp_root);
+}
+
+#[tokio::test]
+async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
+    use pqchain::mining::{HEADER_PREFIX_LEN, mine_header_prefix_parallel};
+    use pqchain::stratum::StratumConfig;
+    use pqchain::types::U256;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let tmp_root = std::env::temp_dir().join(format!(
+        "pqchain_test_stratum_v1_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_root);
+
+    let pool_kp = PqKeypair::generate_with_scheme(SignatureScheme::MlDsa65).unwrap();
+    let worker_kp = PqKeypair::generate_with_scheme(SignatureScheme::SlhDsaShake128f).unwrap();
+    let rpc_addr = format!("127.0.0.1:{}", find_free_port().await);
+    let base = format!("http://{rpc_addr}");
+
+    let state = NodeState::new_with_options(
+        tmp_root.clone(),
+        format!("127.0.0.1:{}", find_free_port().await),
+        rpc_addr.clone(),
+        fast_config(),
+        None,
+        NodeOptions {
+            stratum: Some(StratumConfig {
+                listen_addr: "127.0.0.1:0".to_string(),
+                pool_address: pool_kp.address(),
+                share_difficulty_bits: 8,
+            }),
+            ..NodeOptions::default()
+        },
+    )
+    .unwrap();
+
+    let stratum_addr = state
+        .stratum
+        .as_ref()
+        .unwrap()
+        .start(std::sync::Arc::clone(&state))
+        .await
+        .unwrap();
+
+    let listener = tokio::net::TcpListener::bind(&rpc_addr).await.unwrap();
+    let state_http = std::sync::Arc::clone(&state);
+    let srv = tokio::spawn(async move {
+        axum::serve(listener, pqchain::api::build_router(state_http))
+            .await
+            .unwrap();
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    // Connect a raw Stratum v1 TCP client.
+    let stream = tokio::net::TcpStream::connect(stratum_addr).await.unwrap();
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+    let mut line = String::new();
+
+    // 1. Subscribe -> receive subscription result + set_difficulty + mining.notify job.
+    write_half
+        .write_all(b"{\"id\":1,\"method\":\"mining.subscribe\",\"params\":[\"test-miner/1.0\"]}\n")
+        .await
+        .unwrap();
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let sub_resp: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(sub_resp["id"], 1);
+    assert!(sub_resp["error"].is_null());
+
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let diff_msg: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(diff_msg["method"], "mining.set_difficulty");
+
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let notify_msg: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(notify_msg["method"], "mining.notify");
+    let params = notify_msg["params"].as_array().unwrap();
+    let job_id = params[0].as_str().unwrap().to_string();
+    let prefix_bytes: [u8; HEADER_PREFIX_LEN] = hex::decode(params[3].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let net_compact = u32::from_str_radix(params[4].as_str().unwrap(), 16).unwrap();
+    let net_target = U256::from_compact(net_compact).unwrap();
+
+    // 2. Invalid pq1 address must be rejected on mining.authorize.
+    write_half
+        .write_all(
+            b"{\"id\":2,\"method\":\"mining.authorize\",\"params\":[\"not-a-pq1-addr.rig1\",\"x\"]}\n",
+        )
+        .await
+        .unwrap();
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let bad_auth: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(bad_auth["result"], serde_json::json!(false));
+
+    // 3. Valid SLH-DSA pq1 worker authorizes cleanly.
+    let worker_name = format!("{}.rig1", worker_kp.address());
+    let auth_req = serde_json::json!({
+        "id": 3,
+        "method": "mining.authorize",
+        "params": [worker_name, "x"]
+    });
+    write_half
+        .write_all(format!("{auth_req}\n").as_bytes())
+        .await
+        .unwrap();
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let ok_auth: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(ok_auth["result"], serde_json::json!(true));
+
+    // 4. Mine a valid block-meeting nonce across 2 threads and submit via mining.submit.
+    let mined = mine_header_prefix_parallel(&prefix_bytes, net_target, 2, 0, None, None).unwrap();
+    let nonce_hex = format!("{:016x}", mined.nonce);
+    let submit_req = serde_json::json!({
+        "id": 4,
+        "method": "mining.submit",
+        "params": [worker_name, job_id, nonce_hex]
+    });
+    write_half
+        .write_all(format!("{submit_req}\n").as_bytes())
+        .await
+        .unwrap();
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let submit_resp: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(submit_resp["id"], 4);
+    assert_eq!(submit_resp["result"], serde_json::json!(true));
+
+    // 5. Duplicate share submission for same (job_id, nonce) must be rejected (stale/duplicate).
+    let dup_req = serde_json::json!({
+        "id": 5,
+        "method": "mining.submit",
+        "params": [worker_name, job_id, nonce_hex]
+    });
+    write_half
+        .write_all(format!("{dup_req}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut dup_resp = serde_json::Value::Null;
+    for _ in 0..4 {
+        line.clear();
+        reader.read_line(&mut line).await.unwrap();
+        let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        if v.get("id") == Some(&serde_json::json!(5)) {
+            dup_resp = v;
+            break;
+        }
+    }
+    assert_eq!(dup_resp["result"], serde_json::json!(false));
+
+    // 6. Verify block confirmed on-chain and /api/stratum/stats reflects accepted share + block found.
+    assert_eq!(state.chain.read().await.height(), 1);
+    let stats_json: serde_json::Value = reqwest::get(format!("{base}/api/stratum/stats"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stats_json["enabled"], serde_json::json!(true));
+    assert_eq!(stats_json["total_accepted_shares"].as_u64(), Some(1));
+    assert_eq!(stats_json["total_rejected_shares"].as_u64(), Some(1));
+    assert_eq!(stats_json["blocks_found"].as_u64(), Some(1));
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&tmp_root);
+}
