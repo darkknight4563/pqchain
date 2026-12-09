@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PQChain Non-Custodial Browser Wallet (WASM)</title>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   <style>
     :root {
       --bg: #050811;
@@ -203,6 +204,25 @@
           </div>
           <div id="accountsList" class="small muted">No local accounts yet. Generate an ML-DSA-65 or SLH-DSA keypair inside WebAssembly above.</div>
         </div>
+
+        <div class="card" id="faucetCard">
+          <h2>
+            <span>Public Testnet Faucet</span>
+            <span id="faucetBadge" class="pill">Checking…</span>
+          </h2>
+          <div id="faucetStatusLine" class="small muted" style="margin-bottom:10px;">
+            Checking live testnet faucet status…
+          </div>
+          <div class="form-row" style="margin-bottom:8px;">
+            <input id="faucetAddr" class="mono" placeholder="Select or generate an account above (or paste any pq1... receive address)" />
+          </div>
+          <div id="faucetTurnstile" style="margin-bottom:10px;"></div>
+          <div class="form-row" style="margin-bottom:0;">
+            <button id="faucetClaimBtn" onclick="claimTestnetFaucet()" disabled>Get 5 testnet PQC</button>
+            <button class="secondary" onclick="refreshFaucetStatus()">Refresh Faucet</button>
+          </div>
+          <div id="faucetToast" class="toast"></div>
+        </div>
       </div>
 
       <!-- RIGHT: SIGN & BROADCAST + OFFLINE SIGNER -->
@@ -269,17 +289,24 @@
 
   <script>
     const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const STORAGE_KEY = 'pqchain_encrypted_vault_v1';
     const isFileProto = window.location.protocol === 'file:';
     const isLocalNode = !isFileProto && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
-    const rpcDefault = isLocalNode ? window.location.origin : 'http://127.0.0.1:8081';
+    let rpcDefault = isLocalNode ? window.location.origin : 'http://127.0.0.1:8081';
+    let explorerOrigin = isLocalNode ? window.location.origin : 'https://seed1.pqchain.net';
+    let turnstileSiteKey = null;
+    let faucetProxyEnabled = false;
+    let faucetTurnstileWidgetId = null;
+    let faucetTurnstileToken = '';
+    let latestFaucetStatus = null;
     $('rpcInput').value = rpcDefault;
     if (isFileProto) {
       $('linkLaunch').href = './index.html';
       $('linkExplorer').href = 'http://127.0.0.1:8081/';
     } else if (!isLocalNode) {
-      $('linkExplorer').href = '/whitepaper';
-      $('linkExplorer').textContent = 'Whitepaper';
+      $('linkExplorer').href = 'https://seed1.pqchain.net/';
+      $('linkExplorer').textContent = 'Live Explorer';
     }
 
     let wasm = null;
@@ -752,6 +779,10 @@
       $('sendFromSelect').innerHTML = accounts.map(a =>
         `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.name} [${a.scheme}] — ${(a.balance_quanta / 1e8).toFixed(4)} PQC</option>`
       ).join('');
+      const activeAcct = accounts.find(a => a.id === selectedId);
+      if (activeAcct && $('faucetAddr')) {
+        $('faucetAddr').value = activeAcct.address;
+      }
     }
 
     async function signAndBroadcast() {
@@ -894,9 +925,165 @@
       }
     }
 
+    function renderFaucetTurnstile() {
+      const container = $('faucetTurnstile');
+      if (!container || !turnstileSiteKey) return;
+      if (faucetTurnstileWidgetId !== null) return;
+      if (!window.turnstile || typeof window.turnstile.render !== 'function') {
+        setTimeout(renderFaucetTurnstile, 300);
+        return;
+      }
+      faucetTurnstileWidgetId = window.turnstile.render(container, {
+        sitekey: turnstileSiteKey,
+        action: 'faucet',
+        theme: 'dark',
+        callback: token => { faucetTurnstileToken = token || ''; },
+        'expired-callback': () => { faucetTurnstileToken = ''; },
+        'error-callback': () => { faucetTurnstileToken = ''; },
+      });
+    }
+
+    function friendlyFaucetError(raw) {
+      const msg = String(raw || 'Faucet request failed.');
+      if (/cooldown/i.test(msg)) return `Address cooldown active: ${msg}`;
+      if (/ip quota/i.test(msg)) return `IP rate limit reached: ${msg}`;
+      if (/global budget|daily/i.test(msg)) return `24-hour faucet limit reached: ${msg}`;
+      if (/not yet mature|unlock at block/i.test(msg)) return msg;
+      if (/turnstile/i.test(msg)) return `Human verification required: ${msg}`;
+      if (/invalid address/i.test(msg)) return `Please enter a valid Bech32m pq1... address.`;
+      return msg;
+    }
+
+    async function refreshFaucetStatus() {
+      const badge = $('faucetBadge');
+      const line = $('faucetStatusLine');
+      const btn = $('faucetClaimBtn');
+      try {
+        const res = await fetch(`${rpcBase()}/api/faucet/status`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const st = await res.json();
+        latestFaucetStatus = st;
+        const dripLabel = st.drip_amount_formatted || '5.00000000 PQC';
+        btn.textContent = `Get ${Number((st.drip_amount_quanta || 5e8) / 1e8).toFixed(0)} testnet PQC`;
+
+        if (!st.enabled) {
+          badge.textContent = 'Disabled';
+          badge.className = 'pill amber';
+          line.textContent = 'Testnet faucet is not enabled on this RPC node.';
+          btn.disabled = true;
+          return;
+        }
+
+        const required = (st.drip_amount_quanta || 0) + 100000;
+        const mature = typeof st.mature_balance_quanta === 'number' ? st.mature_balance_quanta : (st.balance_quanta || 0);
+        if (mature < required) {
+          badge.textContent = 'Maturing';
+          badge.className = 'pill amber';
+          if (st.unlock_height) {
+            line.textContent = `Faucet funds unlock at block #${Number(st.unlock_height).toLocaleString()} (current height #${Number(st.current_height || 0).toLocaleString()}; coinbase maturity is ${st.coinbase_maturity || 100} blocks).`;
+          } else {
+            line.textContent = `Waiting for faucet balance to be funded (current height #${Number(st.current_height || 0).toLocaleString()}).`;
+          }
+          btn.disabled = true;
+          return;
+        }
+
+        if (!isLocalNode && !faucetProxyEnabled) {
+          badge.textContent = 'Turnstile Pending';
+          badge.className = 'pill amber';
+          line.textContent = `Faucet funded (${st.mature_balance_formatted || st.balance_formatted} spendable), awaiting Turnstile configuration on pqchain.net.`;
+          btn.disabled = true;
+          return;
+        }
+
+        badge.textContent = 'Ready';
+        badge.className = 'pill ok';
+        line.textContent = `Spendable faucet balance: ${st.mature_balance_formatted || st.balance_formatted} · ${dripLabel} per claim (cooldown ${Math.round((st.cooldown_secs || 3600) / 60)} min).`;
+        btn.disabled = false;
+        if (turnstileSiteKey) renderFaucetTurnstile();
+      } catch (e) {
+        badge.textContent = 'Offline';
+        badge.className = 'pill amber';
+        line.textContent = `Unable to reach faucet status at ${rpcBase()}/api/faucet/status.`;
+        btn.disabled = true;
+      }
+    }
+
+    async function claimTestnetFaucet() {
+      const addr = ($('faucetAddr').value || '').trim();
+      if (!addr) return showToast('faucetToast', 'Generate or select an account (or paste a pq1... address) first.', false);
+      if (turnstileSiteKey && !faucetTurnstileToken) {
+        return showToast('faucetToast', 'Complete the Cloudflare Turnstile check above before claiming.', false);
+      }
+
+      const btn = $('faucetClaimBtn');
+      btn.disabled = true;
+      showToast('faucetToast', 'Submitting testnet faucet claim…', true);
+      try {
+        const payload = { address: addr };
+        if (turnstileSiteKey) {
+          payload.turnstile_token = faucetTurnstileToken;
+        }
+        const res = await fetch(`${rpcBase()}/api/faucet`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        if (!res.ok) {
+          throw new Error(friendlyFaucetError(data.error || `HTTP ${res.status}`));
+        }
+        const toastEl = $('faucetToast');
+        const explorerLink = `${explorerOrigin.replace(/\/+$/, '')}/`;
+        toastEl.className = 'toast ok';
+        toastEl.innerHTML = `Sent ${esc(data.amount_formatted || '5 PQC')}! TXID: <code class="mono">${esc(data.txid)}</code> · <a href="${esc(explorerLink)}" target="_blank" rel="noopener" style="color:var(--cyan); text-decoration:underline;">View on Explorer →</a>`;
+        setTimeout(() => { refreshBalances(); refreshFaucetStatus(); }, 2500);
+      } catch (e) {
+        showToast('faucetToast', friendlyFaucetError(e.message), false);
+      } finally {
+        faucetTurnstileToken = '';
+        if (window.turnstile && faucetTurnstileWidgetId !== null) {
+          window.turnstile.reset(faucetTurnstileWidgetId);
+        }
+        await refreshFaucetStatus();
+      }
+    }
+
+    async function discoverPublicConfig() {
+      if (isFileProto || isLocalNode) {
+        refreshFaucetStatus();
+        return;
+      }
+      try {
+        const res = await fetch('/config.json');
+        if (res.ok) {
+          const cfg = await res.json();
+          if (cfg.public_seed_rpc) {
+            explorerOrigin = cfg.public_seed_rpc;
+            $('linkExplorer').href = `${cfg.public_seed_rpc.replace(/\/+$/, '')}/`;
+            if (cfg.proxy_enabled) {
+              rpcDefault = window.location.origin;
+              $('rpcInput').value = window.location.origin;
+            } else {
+              rpcDefault = cfg.public_seed_rpc;
+              $('rpcInput').value = cfg.public_seed_rpc;
+            }
+          }
+          if (cfg.turnstile_site_key) {
+            turnstileSiteKey = cfg.turnstile_site_key;
+            renderFaucetTurnstile();
+          }
+          faucetProxyEnabled = Boolean(cfg.faucet_proxy_enabled);
+        }
+      } catch {}
+      refreshFaucetStatus();
+      setInterval(refreshFaucetStatus, 30000);
+    }
+
     loadWasm().catch(e => {
       $('wasmStatus').textContent = `WASM load error: ${e.message}`;
     });
+    discoverPublicConfig();
   </script>
 </body>
 </html>

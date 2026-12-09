@@ -1013,11 +1013,20 @@ async fn get_faucet_status(State(state): State<Arc<NodeState>>) -> impl IntoResp
     if let Some(ref faucet) = state.faucet {
         Json(serde_json::to_value(faucet.status(&state).await).unwrap_or_default())
     } else {
+        let (current_height, coinbase_maturity) = {
+            let chain = state.chain.read().await;
+            (chain.height(), chain.config.coinbase_maturity)
+        };
         Json(serde_json::json!({
             "enabled": false,
             "faucet_address": null,
             "balance_quanta": 0,
             "balance_formatted": format_pqc(0),
+            "mature_balance_quanta": 0,
+            "mature_balance_formatted": format_pqc(0),
+            "current_height": current_height,
+            "coinbase_maturity": coinbase_maturity,
+            "unlock_height": null,
             "drip_amount_quanta": 0,
             "drip_amount_formatted": format_pqc(0),
             "cooldown_secs": 0,

@@ -38,6 +38,9 @@ jobs:
       - name: Build non-custodial WASM wallet
         run: cargo build --manifest-path wasm-wallet/Cargo.toml --target wasm32-unknown-unknown --release
 
+      - name: Run Cloudflare Worker faucet proxy tests
+        run: node --test worker/faucet.test.mjs
+
   rosetta-conformance:
     name: Rosetta / Mesh v1.4.13 Conformance (rosetta-cli check:data)
     runs-on: ubuntu-latest

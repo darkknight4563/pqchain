@@ -27,10 +27,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 10001 -s /usr/sbin/nologin pqchain \
-    && mkdir -p /data \
-    && chown -R pqchain:pqchain /data
+    && mkdir -p /data /etc/pqchain \
+    && chown -R pqchain:pqchain /data /etc/pqchain
 
 COPY --from=builder /usr/src/pqchain/target/release/pqchain /usr/local/bin/pqchain
+COPY --chown=pqchain:pqchain config/testnet.json /etc/pqchain/testnet.json
 
 USER pqchain
 WORKDIR /data

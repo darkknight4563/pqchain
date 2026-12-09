@@ -441,14 +441,20 @@
               </div>
             `).join('');
 
+        const SEED_NODE_IDS = new Set(['pqnode-8d2edb8d7abd78c2', 'pqnode-0c55fd58570264cd']);
+        const extPeerCount = peers.filter(p => p && p.peer_id && !SEED_NODE_IDS.has(p.peer_id)).length;
+        $('stMempoolPeers').textContent = `${mempool.length} tx / ${peers.length} peers (${extPeerCount} ext)`;
         $('peersBox').innerHTML = peers.length === 0
           ? '<span class="muted">No connected peers yet.</span>'
-          : peers.map(p => `
+          : `<div class="small muted" style="margin-bottom:8px;">Connected: <strong>${peers.length}</strong> · External peers: <strong style="color:var(--ok);">${extPeerCount}</strong></div>` + peers.map(p => {
+              const isSeed = SEED_NODE_IDS.has(p.peer_id);
+              return `
               <div class="tx-card mono">
-                <div><strong>${p.peer_id}</strong> (${p.remote_addr}) <span class="pill">height ${p.height}</span></div>
+                <div><strong>${p.peer_id}</strong> (${p.remote_addr}) <span class="pill">height ${p.height}</span> <span class="pill ${isSeed ? '' : 'ok'}">${isSeed ? 'SEED' : 'EXTERNAL'}</span></div>
                 <div style="color:var(--ok); margin-top:3px;">🔒 ${p.transport_security}</div>
               </div>
-            `).join('');
+            `;
+            }).join('');
 
         const prevMine = $('mineTarget').value;
         const prevFrom = $('sendFrom').value;

@@ -1,4 +1,5 @@
 import { ogImage, rewritePreviewMeta } from "./og.js";
+import { handlePublicFaucetRequest } from "./faucet.js";
 
 const ROUTE_MAP = {
   "/": "/index.html",
@@ -11,7 +12,7 @@ const ROUTE_MAP = {
 };
 
 // Strictly allowlist read-only public RPC + signed-tx broadcast paths when proxying to PUBLIC_SEED_RPC.
-function isAllowedPublicRpcPath(pathname, method) {
+export function isAllowedPublicRpcPath(pathname, method) {
   if (method === "GET") {
     return (
       pathname === "/api/status" ||
@@ -27,7 +28,12 @@ function isAllowedPublicRpcPath(pathname, method) {
     );
   }
   if (method === "POST") {
-    return pathname === "/api/tx" || pathname === "/api/spv/verify";
+    return (
+      pathname === "/api/tx" ||
+      pathname === "/api/spv/verify" ||
+      pathname === "/rosetta/call" ||
+      pathname === "/rosetta/search/transactions"
+    );
   }
   return false;
 }
@@ -35,14 +41,22 @@ function isAllowedPublicRpcPath(pathname, method) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const seedRpc = (env.PUBLIC_SEED_RPC || "").trim().replace(/\/+$/, "");
 
-    // Expose public seed RPC discovery metadata to site/index.html & site/wallet.html.
+    // Expose public seed RPC & Turnstile site key discovery metadata (never secrets).
     if (url.pathname === "/config.json") {
-      const seedRpc = (env.PUBLIC_SEED_RPC || "").trim().replace(/\/+$/, "");
+      const turnstileSiteKey = (env.TURNSTILE_SITE_KEY || "").trim();
       return new Response(
         JSON.stringify({
           public_seed_rpc: seedRpc || null,
           proxy_enabled: Boolean(seedRpc),
+          turnstile_site_key: turnstileSiteKey || null,
+          faucet_proxy_enabled: Boolean(
+            seedRpc &&
+              (env.PQCHAIN_ADMIN_TOKEN || "").trim() &&
+              (env.TURNSTILE_SECRET || "").trim() &&
+              turnstileSiteKey
+          ),
         }),
         {
           headers: {
@@ -53,8 +67,12 @@ export default {
       );
     }
 
+    // Turnstile-protected public faucet relay.
+    if (url.pathname === "/api/faucet" && request.method === "POST") {
+      return handlePublicFaucetRequest(request, env);
+    }
+
     // Optional HTTPS read-only proxy to configured PUBLIC_SEED_RPC (never forwards admin routes).
-    const seedRpc = (env.PUBLIC_SEED_RPC || "").trim().replace(/\/+$/, "");
     if (seedRpc && isAllowedPublicRpcPath(url.pathname, request.method)) {
       const upstream = `${seedRpc}${url.pathname}${url.search}`;
       const resp = await fetch(upstream, {

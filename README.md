@@ -4,6 +4,44 @@
 
 **PQChain** is a working, multi-node **crypto-agile** post-quantum blockchain written in pure safe Rust. It provides defense-in-depth across two completely independent mathematical hardness families—**module lattices (ML-DSA-65)** and **stateless hash trees (SLH-DSA / SPHINCS+)**—plus mutually authenticated, post-quantum encrypted P2P networking (**ML-KEM-768 + ML-DSA-65 + ChaCha20-Poly1305**).
 
+## Join & Mine the Public Testnet (Docker — No Rust Required)
+
+Works identically on **Windows, macOS, and Linux** using the prebuilt `ghcr.io/darkknight4563/pqchain:latest` image. Public seeds: `seed1.pqchain.net:19001` (Helsinki) and `seed2.pqchain.net:19001` (Ashburn, VA). Protocol v4 genesis hash: `000ce409c9f9ced67902560182d72cafa779e07c1b51c056d04e525d81dd5888`.
+
+### 1. Create a persistent post-quantum wallet & copy your `pq1...` address
+```bash
+docker run --rm -v pqchain-miner-data:/data \
+  ghcr.io/darkknight4563/pqchain:latest \
+  wallet new --name miner --scheme ml-dsa-65 --data-dir /data
+```
+*(Your encrypted wallet is stored in the `pqchain-miner-data` Docker volume. Copy the printed `pq1...` address.)*
+
+### 2. Sync & mine blocks against `seed1` and `seed2`
+```bash
+docker run -d --name pqchain-miner --restart unless-stopped \
+  -v pqchain-miner-data:/data \
+  -p 19001:19001 -p 127.0.0.1:8081:8081 \
+  ghcr.io/darkknight4563/pqchain:latest \
+  node --config /etc/pqchain/testnet.json \
+       --data-dir /data \
+       --p2p 0.0.0.0:19001 \
+       --rpc 0.0.0.0:8081 \
+       --bootstrap-peers seed1.pqchain.net:19001,seed2.pqchain.net:19001 \
+       --mine <YOUR_PQ1_ADDRESS>
+```
+
+### 3. Check your balance & see your node live on the explorer
+```bash
+# Check your local node's synced height, node_id, and peer count
+curl -s http://127.0.0.1:8081/api/status
+
+# Check your address balance & UTXOs (coinbase rewards mature after 100 blocks)
+docker exec pqchain-miner pqchain balance --address <YOUR_PQ1_ADDRESS> --node http://127.0.0.1:8081
+```
+- **Live Launch Dashboard & External Peers:** https://pqchain.net
+- **Live Block Explorer (seed1):** https://seed1.pqchain.net
+- **Non-Custodial Browser Wallet & Testnet Faucet:** https://pqchain.net/wallet
+
 ## Cryptographic Stack
 
 | Layer | Algorithm | Standard | Footprint & Security Notes |

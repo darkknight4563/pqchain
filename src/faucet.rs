@@ -51,6 +51,11 @@ pub struct FaucetStatusView {
     pub faucet_address: Option<String>,
     pub balance_quanta: u64,
     pub balance_formatted: String,
+    pub mature_balance_quanta: u64,
+    pub mature_balance_formatted: String,
+    pub current_height: u64,
+    pub coinbase_maturity: u64,
+    pub unlock_height: Option<u64>,
     pub drip_amount_quanta: u64,
     pub drip_amount_formatted: String,
     pub cooldown_secs: u64,
@@ -104,12 +109,42 @@ impl FaucetService {
     }
 
     pub async fn status(&self, state: &NodeState) -> FaucetStatusView {
-        let balance = decode_address(&self.faucet_address)
-            .ok()
-            .map(|(sc, h)| async move { state.chain.read().await.balance_for_owner(sc, &h) });
-        let balance_quanta = match balance {
-            Some(fut) => fut.await,
-            None => 0,
+        let (
+            balance_quanta,
+            mature_balance_quanta,
+            current_height,
+            coinbase_maturity,
+            unlock_height,
+        ) = {
+            let chain = state.chain.read().await;
+            let cur_h = chain.height();
+            let maturity = chain.config.coinbase_maturity;
+            let eval_h = cur_h.saturating_add(1);
+            let required = self
+                .config
+                .drip_amount_quanta
+                .saturating_add(self.config.fee_quanta);
+            if let Ok((sc, h)) = decode_address(&self.faucet_address) {
+                let utxos = chain.utxos_for_owner(sc, &h);
+                let total: u64 = utxos.iter().map(|u| u.output.amount).sum();
+                let mature: u64 = utxos
+                    .iter()
+                    .filter(|u| !u.is_coinbase || eval_h.saturating_sub(u.height) >= maturity)
+                    .map(|u| u.output.amount)
+                    .sum();
+                let earliest_unlock = if mature < required {
+                    utxos
+                        .iter()
+                        .filter(|u| u.is_coinbase && eval_h.saturating_sub(u.height) < maturity)
+                        .map(|u| u.height.saturating_add(maturity))
+                        .min()
+                } else {
+                    None
+                };
+                (total, mature, cur_h, maturity, earliest_unlock)
+            } else {
+                (0, 0, cur_h, maturity, None)
+            }
         };
         let t = self.tracker.lock().await;
         FaucetStatusView {
@@ -117,6 +152,11 @@ impl FaucetService {
             faucet_address: Some(self.faucet_address.clone()),
             balance_quanta,
             balance_formatted: format_pqc(balance_quanta),
+            mature_balance_quanta,
+            mature_balance_formatted: format_pqc(mature_balance_quanta),
+            current_height,
+            coinbase_maturity,
+            unlock_height,
             drip_amount_quanta: self.config.drip_amount_quanta,
             drip_amount_formatted: format_pqc(self.config.drip_amount_quanta),
             cooldown_secs: self.config.cooldown_secs,
@@ -197,28 +237,52 @@ impl FaucetService {
             ));
         }
 
-        // 4. Load faucet keypair and collect unspent non-mempool UTXOs.
+        // 4. Load faucet keypair and collect spendable (mature, non-mempool) UTXOs.
         let wf = load_wallet(&state.data_dir, &self.config.wallet_name)?;
         let kp = wf.to_keypair()?;
         let pkh = kp.pubkey_hash();
         let scheme = kp.scheme;
+        let amount = self.config.drip_amount_quanta;
+        let fee = self.config.fee_quanta;
+        let required = amount.saturating_add(fee);
 
-        let utxos = {
+        let (utxos, next_unlock_height, cur_height) = {
             let chain = state.chain.read().await;
+            let cur_h = chain.height();
+            let eval_h = cur_h.saturating_add(1);
+            let maturity = chain.config.coinbase_maturity;
             let spent_in_mempool: HashSet<_> = chain
                 .mempool
                 .values()
                 .flat_map(|t| t.inputs.iter().map(|i| i.prev_out.clone()))
                 .collect();
-            chain
+            let all_unspent: Vec<_> = chain
                 .utxos_for_owner(scheme, &pkh)
                 .into_iter()
                 .filter(|u| !spent_in_mempool.contains(&u.out_point))
-                .collect::<Vec<_>>()
+                .collect();
+            let mature: Vec<_> = all_unspent
+                .iter()
+                .filter(|u| !u.is_coinbase || eval_h.saturating_sub(u.height) >= maturity)
+                .cloned()
+                .collect();
+            let earliest_unlock = all_unspent
+                .iter()
+                .filter(|u| u.is_coinbase && eval_h.saturating_sub(u.height) < maturity)
+                .map(|u| u.height.saturating_add(maturity))
+                .min();
+            (mature, earliest_unlock, cur_h)
         };
 
-        let amount = self.config.drip_amount_quanta;
-        let fee = self.config.fee_quanta;
+        let mature_available: u64 = utxos.iter().map(|u| u.output.amount).sum();
+        if mature_available < required
+            && let Some(unlock_h) = next_unlock_height
+        {
+            return Err(PqChainError::Wallet(format!(
+                "faucet funds are not yet mature; coinbase rewards unlock at block #{unlock_h} (current height #{cur_height})"
+            )));
+        }
+
         let to_addr = canonical_recipient.clone();
         let tx = tokio::task::spawn_blocking(move || {
             build_and_sign_transaction(&kp, &utxos, &to_addr, amount, fee)

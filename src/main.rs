@@ -322,6 +322,7 @@ async fn run(cli: Cli) -> Result<()> {
             faucet_amount_pqc,
             faucet_cooldown_secs,
         } => {
+            let mine = mine.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
             if let Some(ref addr) = mine {
                 decode_address(addr)?;
             }
