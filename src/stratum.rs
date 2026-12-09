@@ -197,7 +197,8 @@ impl StratumServer {
         let network_target = block_template.header.target().unwrap_or(U256::MAX);
         let requested_share_compact =
             compact_target_from_difficulty_bits(self.config.share_difficulty_bits);
-        let requested_share_target = U256::from_compact(requested_share_compact).unwrap_or(U256::MAX);
+        let requested_share_target =
+            U256::from_compact(requested_share_compact).unwrap_or(U256::MAX);
 
         // Never set share target harder (numerically smaller) than the network target.
         let (share_compact_target, share_target) = if requested_share_target < network_target {
@@ -318,9 +319,7 @@ impl StratumServer {
         peer_addr: SocketAddr,
     ) -> Result<()> {
         self.connected_workers.fetch_add(1, Ordering::Relaxed);
-        let result = self
-            .run_client_session(state, stream, peer_addr)
-            .await;
+        let result = self.run_client_session(state, stream, peer_addr).await;
         self.connected_workers.fetch_sub(1, Ordering::Relaxed);
         result
     }
@@ -613,10 +612,7 @@ fn parse_nonce_hex(raw: &str) -> Option<u64> {
     u64::from_str_radix(stripped, 16).ok()
 }
 
-async fn write_json_line(
-    writer: &mut tokio::net::tcp::OwnedWriteHalf,
-    val: &Value,
-) -> Result<()> {
+async fn write_json_line(writer: &mut tokio::net::tcp::OwnedWriteHalf, val: &Value) -> Result<()> {
     let line = format!("{val}\n");
     write_raw_line(writer, &line).await
 }
@@ -676,8 +672,7 @@ pub async fn run_stratum_miner_client(
     )
     .await?;
 
-    let (share_tx, mut share_rx) =
-        tokio::sync::mpsc::channel::<(String, u64, f64)>(32);
+    let (share_tx, mut share_rx) = tokio::sync::mpsc::channel::<(String, u64, f64)>(32);
     let mut active_cancel: Option<Arc<AtomicBool>> = None;
     let mut submit_seq = 10u64;
     let mut line = String::new();
