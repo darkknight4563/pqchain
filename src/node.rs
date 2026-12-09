@@ -535,6 +535,7 @@ impl NodeState {
                 }
             }
         }
+        let has_bootstrap_peers = !initial_peers.is_empty();
         for peer_addr in &initial_peers {
             self.record_known_peer(peer_addr, "seed").await;
         }
@@ -559,6 +560,7 @@ impl NodeState {
         // Background auto-miner loop (active whenever `auto_mine_address` is Some)
         let state = Arc::clone(self);
         tokio::spawn(async move {
+            let started_at = std::time::Instant::now();
             loop {
                 let maybe_addr = state.auto_mine_address.read().await.clone();
                 let Some(addr) = maybe_addr else {
@@ -573,6 +575,26 @@ impl NodeState {
                         continue;
                     }
                 };
+
+                // Wait for initial seed handshake and IBD catch-up before mining so fresh nodes
+                // do not mine orphan blocks off genesis while syncing the canonical chain.
+                let local_height = state.chain.read().await.height();
+                let max_peer_height = state
+                    .peers
+                    .read()
+                    .await
+                    .values()
+                    .map(|p| p.height)
+                    .max()
+                    .unwrap_or(0);
+                if (has_bootstrap_peers
+                    && local_height == 0
+                    && started_at.elapsed() < Duration::from_secs(4))
+                    || max_peer_height > local_height
+                {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    continue;
+                }
 
                 state.mining_cancel.store(false, Ordering::Relaxed);
                 let template = {
