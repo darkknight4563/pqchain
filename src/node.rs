@@ -10,7 +10,7 @@ use crate::stratum::{StratumConfig, StratumServer};
 use crate::types::{Block, Hash256, Transaction};
 use crate::webhooks::{WebhookManager, lookup_mempool_spent};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -98,6 +98,7 @@ pub struct NodeState {
     pub peers: RwLock<HashMap<String, PeerInfo>>,
     pub address_book: RwLock<HashMap<String, PeerAddressEntry>>,
     pub banned_ips: RwLock<HashMap<IpAddr, Instant>>,
+    pub mining_rpc_windows: tokio::sync::Mutex<HashMap<String, VecDeque<Instant>>>,
     pub p2p_tx: broadcast::Sender<(Option<String>, P2pMessage)>,
     pub mining_cancel: Arc<AtomicBool>,
     pub auto_mine_address: RwLock<Option<String>>,
@@ -202,6 +203,7 @@ impl NodeState {
             peers: RwLock::new(HashMap::new()),
             address_book: RwLock::new(address_book),
             banned_ips: RwLock::new(HashMap::new()),
+            mining_rpc_windows: tokio::sync::Mutex::new(HashMap::new()),
             p2p_tx,
             mining_cancel: Arc::new(AtomicBool::new(false)),
             auto_mine_address: RwLock::new(auto_mine_address),
@@ -211,6 +213,52 @@ impl NodeState {
             faucet,
             stratum,
         }))
+    }
+
+    /// Bounded per-IP sliding-window rate limiter for public mining RPC endpoints.
+    pub async fn check_mining_rpc_rate_limit(
+        &self,
+        bucket: &str,
+        client_ip: &str,
+        max_requests: usize,
+        window_secs: u64,
+    ) -> Result<()> {
+        let key = format!("{bucket}:{}", client_ip.trim());
+        let now = Instant::now();
+        let window = Duration::from_secs(window_secs.max(1));
+        let mut map = self.mining_rpc_windows.lock().await;
+        if map.len() >= 4096 && !map.contains_key(&key) {
+            map.retain(|_, q| {
+                while let Some(&front) = q.front() {
+                    if now.duration_since(front) >= window {
+                        q.pop_front();
+                    } else {
+                        break;
+                    }
+                }
+                !q.is_empty()
+            });
+            if map.len() >= 4096
+                && let Some(oldest) = map.keys().next().cloned()
+            {
+                map.remove(&oldest);
+            }
+        }
+        let q = map.entry(key).or_default();
+        while let Some(&front) = q.front() {
+            if now.duration_since(front) >= window {
+                q.pop_front();
+            } else {
+                break;
+            }
+        }
+        if q.len() >= max_requests.max(1) {
+            return Err(PqChainError::RateLimited(format!(
+                "mining RPC rate limit exceeded ({max_requests} req/{window_secs}s per IP)"
+            )));
+        }
+        q.push_back(now);
+        Ok(())
     }
 
     /// Address this node advertises to peers in `Hello` (prefers `--advertise-p2p` over bind addr).

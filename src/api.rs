@@ -1144,10 +1144,26 @@ async fn build_mining_template_json(
     }))
 }
 
+fn client_ip_from_headers(headers: &axum::http::HeaderMap) -> String {
+    headers
+        .get("cf-connecting-ip")
+        .or_else(|| headers.get("x-forwarded-for"))
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "direct".to_string())
+}
+
 async fn get_mining_template(
     State(state): State<Arc<NodeState>>,
+    headers: axum::http::HeaderMap,
     Query(q): Query<MiningTemplateQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let ip = client_ip_from_headers(&headers);
+    state
+        .check_mining_rpc_rate_limit("gbt", &ip, 30, 60)
+        .await?;
     Ok(Json(
         build_mining_template_json(&state, &q.address, q.memo).await?,
     ))
@@ -1155,8 +1171,13 @@ async fn get_mining_template(
 
 async fn post_mining_template(
     State(state): State<Arc<NodeState>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<MiningTemplateQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let ip = client_ip_from_headers(&headers);
+    state
+        .check_mining_rpc_rate_limit("gbt", &ip, 30, 60)
+        .await?;
     Ok(Json(
         build_mining_template_json(&state, &req.address, req.memo).await?,
     ))
@@ -1164,8 +1185,42 @@ async fn post_mining_template(
 
 async fn post_submit_block(
     State(state): State<Arc<NodeState>>,
+    headers: axum::http::HeaderMap,
     Json(block): Json<Block>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let ip = client_ip_from_headers(&headers);
+    state
+        .check_mining_rpc_rate_limit("submit", &ip, 20, 60)
+        .await?;
+
+    // Cheap O(1) pre-validation BEFORE acquiring write lock or running any PQ signature checks:
+    // reject blocks whose header PoW fails compact_target or does not extend the current tip.
+    if !block.header.meets_difficulty() {
+        return Err(PqChainError::InvalidBlock(
+            "block header PoW does not meet compact_target".to_string(),
+        )
+        .into());
+    }
+    {
+        let chain = state.chain.read().await;
+        let expected_height = chain.height() + 1;
+        let expected_prev = chain.tip().hash();
+        let expected_target = chain.next_compact_target();
+        if block.header.height != expected_height
+            || block.header.prev_hash != expected_prev
+            || block.header.compact_target != expected_target
+        {
+            return Err(PqChainError::InvalidBlock(format!(
+                "stale or mismatched block header (got height={}, compact=0x{:08x}; expected height={}, compact=0x{:08x})",
+                block.header.height,
+                block.header.compact_target,
+                expected_height,
+                expected_target
+            ))
+            .into());
+        }
+    }
+
     let height = block.header.height;
     let hash = block.hash();
     let tx_count = block.transactions.len();

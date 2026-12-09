@@ -38,7 +38,8 @@ WORKDIR /data
 
 # 19001 = ML-KEM-768 + ChaCha20-Poly1305 encrypted P2P
 # 8081  = HTTP RPC, Block Explorer (/), Launch Site (/launch), Whitepaper (/whitepaper), Mesh/Rosetta (/rosetta/*)
-EXPOSE 19001 8081
+# 3333  = Optional Stratum v1 TCP mining pool
+EXPOSE 19001 8081 3333
 
 VOLUME ["/data"]
 

@@ -21,6 +21,7 @@ if command -v ufw >/dev/null 2>&1; then
   ufw allow 80/tcp
   ufw allow 443/tcp
   ufw allow 19001/tcp
+  ufw allow 3333/tcp
   ufw --force enable
 fi
 

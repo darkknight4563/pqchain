@@ -1,5 +1,6 @@
 import { ogImage, rewritePreviewMeta } from "./og.js";
 import { handlePublicFaucetRequest } from "./faucet.js";
+import { checkEdgeMiningRateLimit } from "./ratelimit.js";
 
 const ROUTE_MAP = {
   "/": "/index.html",
@@ -79,10 +80,22 @@ export default {
 
     // Optional HTTPS read-only proxy to configured PUBLIC_SEED_RPC (never forwards admin routes).
     if (seedRpc && isAllowedPublicRpcPath(url.pathname, request.method)) {
+      const rateLimited = checkEdgeMiningRateLimit(request, url.pathname);
+      if (rateLimited) {
+        return rateLimited;
+      }
       const upstream = `${seedRpc}${url.pathname}${url.search}`;
+      const fwdHeaders = {};
+      if (request.method === "POST") {
+        fwdHeaders["Content-Type"] = "application/json";
+      }
+      const cfIp = (request.headers.get("CF-Connecting-IP") || "").trim();
+      if (cfIp) {
+        fwdHeaders["CF-Connecting-IP"] = cfIp;
+      }
       const resp = await fetch(upstream, {
         method: request.method,
-        headers: request.method === "POST" ? { "Content-Type": "application/json" } : undefined,
+        headers: Object.keys(fwdHeaders).length > 0 ? fwdHeaders : undefined,
         body: request.method === "POST" ? request.body : undefined,
       });
       const outHeaders = new Headers(resp.headers);

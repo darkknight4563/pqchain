@@ -4359,3 +4359,182 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
     srv.abort();
     let _ = std::fs::remove_dir_all(&tmp_root);
 }
+
+#[tokio::test]
+async fn mining_rpc_rate_limits_cheap_pow_guard_and_20x_retarget_smoothness() {
+    use pqchain::chain::{
+        ChainConfig, build_genesis_block_for_config, expected_compact_target_for_height,
+    };
+    use pqchain::types::{
+        Block, BlockHeader, Hash256, PROTOCOL_VERSION, U256, compact_target_from_difficulty_bits,
+        difficulty_bits_from_compact,
+    };
+
+    // Part A: Simulate a sudden 20x hashrate spike (3s/block) followed by a 20x drop (1200s/block)
+    // using the exact live testnet ChainConfig (interval=10, target_block_time=60s, clamped [1/4, 4]).
+    let testnet_cfg = ChainConfig {
+        network_name: "testnet".to_string(),
+        initial_difficulty_bits: 27,
+        target_block_time_secs: 60,
+        difficulty_adjustment_interval: 10,
+        fixed_difficulty: false,
+        ..ChainConfig::default()
+    };
+    let mut blocks = vec![build_genesis_block_for_config(&testnet_cfg)];
+    let mut ts = blocks[0].header.timestamp;
+    let mut cur_compact = compact_target_from_difficulty_bits(27);
+
+    let push_epoch = |blocks: &mut Vec<Block>,
+                      ts: &mut u64,
+                      cur_compact: &mut u32,
+                      block_spacing_secs: u64,
+                      cfg: &ChainConfig| {
+        for _ in 0..10 {
+            let next_h = blocks.len() as u64;
+            *cur_compact = expected_compact_target_for_height(blocks, next_h, cfg);
+            *ts += block_spacing_secs;
+            blocks.push(Block {
+                header: BlockHeader {
+                    version: PROTOCOL_VERSION,
+                    height: next_h,
+                    prev_hash: Hash256::ZERO,
+                    merkle_root: Hash256::ZERO,
+                    witness_root: Hash256::ZERO,
+                    timestamp: *ts,
+                    compact_target: *cur_compact,
+                    nonce: 0,
+                },
+                transactions: vec![],
+            });
+        }
+        expected_compact_target_for_height(blocks, blocks.len() as u64, cfg)
+    };
+
+    // Warm up 1 normal epoch at 60s/block -> stays at 27 bits.
+    let c0 = push_epoch(&mut blocks, &mut ts, &mut cur_compact, 60, &testnet_cfg);
+    assert_eq!(difficulty_bits_from_compact(c0), 27);
+    let t0 = U256::from_compact(c0).unwrap();
+
+    // Sudden 20x hashrate spike (3s/block -> 30s/epoch vs 600s target):
+    // Epoch 1 clamps to 4x harder (~12s/block); Epoch 2 clamps 4x harder (~48s/block);
+    // Epoch 3 adjusts final ~1.25x -> settles cleanly at ~31-32 bits (20x harder).
+    let c1 = push_epoch(&mut blocks, &mut ts, &mut cur_compact, 3, &testnet_cfg);
+    let t1 = U256::from_compact(c1).unwrap();
+    assert!(t1 < t0, "20x spike must tighten target on epoch 1");
+    let c2 = push_epoch(&mut blocks, &mut ts, &mut cur_compact, 12, &testnet_cfg);
+    let t2 = U256::from_compact(c2).unwrap();
+    assert!(t2 < t1, "20x spike must tighten further on epoch 2");
+    let c3 = push_epoch(&mut blocks, &mut ts, &mut cur_compact, 48, &testnet_cfg);
+    let t3 = U256::from_compact(c3).unwrap();
+    assert!(t3 < t2, "epoch 3 converges smoothly to 20x target");
+    assert!(
+        (31..=33).contains(&difficulty_bits_from_compact(c3)),
+        "20x (~4.32 bits) from 27 bits should settle around 31-32 bits, got {}",
+        difficulty_bits_from_compact(c3)
+    );
+
+    // Sudden 20x hashrate drop (16-core miner leaves -> 1200s/block):
+    // Recovers 4x easier per epoch back to ~27 bits over 3 epochs without stalling or overflow.
+    let d1 = push_epoch(&mut blocks, &mut ts, &mut cur_compact, 1200, &testnet_cfg);
+    let d2 = push_epoch(&mut blocks, &mut ts, &mut cur_compact, 300, &testnet_cfg);
+    let d3 = push_epoch(&mut blocks, &mut ts, &mut cur_compact, 75, &testnet_cfg);
+    assert!(
+        (26..=28).contains(&difficulty_bits_from_compact(d3)),
+        "20x drop must recover cleanly back near 27 bits, got {}",
+        difficulty_bits_from_compact(d3)
+    );
+    assert!(U256::from_compact(d1).unwrap() > t3);
+    assert!(U256::from_compact(d2).unwrap() > U256::from_compact(d1).unwrap());
+
+    // Part B: Verify per-IP rate limits on /api/mining/template (30/min) and /api/mining/submit (20/min)
+    // plus immediate cheap PoW rejection on unsolved blocks.
+    let tmp_root = std::env::temp_dir().join(format!(
+        "pqchain_test_mining_dos_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_root);
+    let rpc_addr = format!("127.0.0.1:{}", find_free_port().await);
+    let base = format!("http://{rpc_addr}");
+    let state = NodeState::new_with_options(
+        tmp_root.clone(),
+        format!("127.0.0.1:{}", find_free_port().await),
+        rpc_addr.clone(),
+        fast_config(),
+        None,
+        NodeOptions::default(),
+    )
+    .unwrap();
+
+    let listener = tokio::net::TcpListener::bind(&rpc_addr).await.unwrap();
+    let srv = tokio::spawn(async move {
+        axum::serve(listener, pqchain::api::build_router(state))
+            .await
+            .unwrap();
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    let miner_addr = PqKeypair::generate().unwrap().address();
+    let client = reqwest::Client::new();
+
+    // 30 template calls from IP A succeed; 31st returns 429; IP B still succeeds.
+    let mut sample_block = serde_json::Value::Null;
+    for i in 0..30 {
+        let r = client
+            .get(format!("{base}/api/mining/template?address={miner_addr}"))
+            .header("cf-connecting-ip", "198.51.100.10")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), reqwest::StatusCode::OK, "call {i} should pass");
+        if i == 0 {
+            let v: serde_json::Value = r.json().await.unwrap();
+            sample_block = v["block"].clone();
+        }
+    }
+    let r31 = client
+        .get(format!("{base}/api/mining/template?address={miner_addr}"))
+        .header("cf-connecting-ip", "198.51.100.10")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r31.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+
+    let r_other = client
+        .get(format!("{base}/api/mining/template?address={miner_addr}"))
+        .header("cf-connecting-ip", "198.51.100.11")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_other.status(), reqwest::StatusCode::OK);
+
+    // 20 unsolved block submissions from IP C are cheaply rejected (400); 21st returns 429.
+    sample_block["header"]["compact_target"] = serde_json::json!(0x1d00ffffu32);
+    for i in 0..20 {
+        let r = client
+            .post(format!("{base}/api/mining/submit"))
+            .header("cf-connecting-ip", "198.51.100.20")
+            .json(&sample_block)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            r.status(),
+            reqwest::StatusCode::BAD_REQUEST,
+            "unsolved submit {i} should fail cheap PoW check"
+        );
+    }
+    let s21 = client
+        .post(format!("{base}/api/mining/submit"))
+        .header("cf-connecting-ip", "198.51.100.20")
+        .json(&sample_block)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(s21.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&tmp_root);
+}

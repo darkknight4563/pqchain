@@ -867,8 +867,12 @@ OP_ENDIF</pre>
               <pre style="margin:0; padding:12px 14px; border-radius:12px; background:#06060d; border:1px solid var(--line); overflow-x:auto; font:12px/1.55 var(--mono); color:#d9e2ff;">docker run --rm -v pqchain-miner-data:/data ghcr.io/darkknight4563/pqchain:latest wallet new --name miner --scheme ml-dsa-65 --data-dir /data</pre>
             </div>
             <div>
-              <div style="font:600 12px var(--mono); color:var(--g3); margin-bottom:6px;">2. Sync with seed1 &amp; seed2 and start mining BLAKE3 PoW blocks</div>
-              <pre style="margin:0; padding:12px 14px; border-radius:12px; background:#06060d; border:1px solid var(--line); overflow-x:auto; font:12px/1.55 var(--mono); color:#d9e2ff;">docker run -d --name pqchain-miner --restart unless-stopped -v pqchain-miner-data:/data -p 19001:19001 -p 127.0.0.1:8081:8081 ghcr.io/darkknight4563/pqchain:latest node --config /etc/pqchain/testnet.json --data-dir /data --p2p 0.0.0.0:19001 --rpc 0.0.0.0:8081 --bootstrap-peers seed1.pqchain.net:19001,seed2.pqchain.net:19001 --mine &lt;YOUR_PQ1_ADDRESS&gt;</pre>
+              <div style="font:600 12px var(--mono); color:var(--g3); margin-bottom:6px;">2. Mine with all CPU cores (one-liner via Stratum pool OR full node)</div>
+              <pre style="margin:0; padding:12px 14px; border-radius:12px; background:#06060d; border:1px solid var(--line); overflow-x:auto; font:12px/1.55 var(--mono); color:#d9e2ff;"># Fastest: mine directly against the public Stratum v1 pool (all CPU cores)
+docker run --rm ghcr.io/darkknight4563/pqchain:latest miner --address &lt;YOUR_PQ1_ADDRESS&gt; --stratum stratum+tcp://seed1.pqchain.net:3333 --worker rig1 --threads 0
+
+# Or run a full validating P2P node + multi-core solo miner
+docker run -d --name pqchain-miner --restart unless-stopped -v pqchain-miner-data:/data -p 19001:19001 -p 127.0.0.1:8081:8081 ghcr.io/darkknight4563/pqchain:latest node --config /etc/pqchain/testnet.json --data-dir /data --p2p 0.0.0.0:19001 --rpc 0.0.0.0:8081 --bootstrap-peers seed1.pqchain.net:19001,seed2.pqchain.net:19001 --mine &lt;YOUR_PQ1_ADDRESS&gt; --mine-threads 0</pre>
             </div>
             <div>
               <div style="font:600 12px var(--mono); color:var(--g3); margin-bottom:6px;">3. Check your mined balance &amp; see your node counted under External peers</div>
@@ -977,9 +981,10 @@ curl -s https://pqchain.net/api/peers</pre>
     let nodeOnline = false;
     async function pollLiveNode() {
       try {
-        const [res, peersRes] = await Promise.all([
+        const [res, peersRes, stratumRes] = await Promise.all([
           fetch(`${rpcBase}/api/status`),
           fetch(`${rpcBase}/api/peers`).catch(() => null),
+          fetch(`${rpcBase}/api/stratum/stats`).catch(() => null),
         ]);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const s = await res.json();
@@ -988,11 +993,21 @@ curl -s https://pqchain.net/api/peers</pre>
           const pl = await peersRes.json().catch(() => []);
           if (Array.isArray(pl)) peerList = pl;
         }
+        let stratumWorkers = 0;
+        let stratumEnabled = false;
+        if (stratumRes && stratumRes.ok) {
+          const st = await stratumRes.json().catch(() => null);
+          if (st && st.enabled) {
+            stratumEnabled = true;
+            stratumWorkers = Number(st.connected_workers || 0);
+          }
+        }
         const externalPeers = peerList.filter(p => p && p.peer_id && !SEED_NODE_IDS.has(p.peer_id)).length;
         nodeOnline = true;
         $('heroDot').className = 'dot';
         $('srcDot').className = 'dot';
-        $('heroStatusText').textContent = `Live node ${s.node_id} · Protocol v${s.chain.protocol_version} · Height #${s.chain.height.toLocaleString()} · External peers: ${externalPeers}`;
+        const minerSuffix = stratumEnabled ? ` · Pool miners: ${stratumWorkers}` : '';
+        $('heroStatusText').textContent = `Live node ${s.node_id} · Protocol v${s.chain.protocol_version} · Height #${s.chain.height.toLocaleString()} · External peers: ${externalPeers}${minerSuffix}`;
         $('nodeConnLabel').textContent = `Connected · ${s.node_id}`;
         $('liveHeightLabel').textContent = 'Chain height';
         $('liveHeight').textContent = `#${s.chain.height.toLocaleString()}`;
@@ -1003,8 +1018,10 @@ curl -s https://pqchain.net/api/peers</pre>
         $('liveSupplyLabel').textContent = 'Circulating supply';
         $('liveSupply').textContent = s.total_supply_formatted;
         $('liveUtxos').textContent = `of 21,000,000 PQC max`;
-        $('livePeers').textContent = `${s.peer_count}`;
-        $('liveDiff').textContent = `External peers: ${externalPeers} · ML-KEM-768`;
+        $('livePeers').textContent = stratumEnabled ? `${s.peer_count} / ${stratumWorkers}` : `${s.peer_count}`;
+        $('liveDiff').textContent = stratumEnabled
+          ? `External peers: ${externalPeers} · Pool miners: ${stratumWorkers}`
+          : `External peers: ${externalPeers} · ML-KEM-768`;
         $('livePruned').textContent = `${(s.chain.total_witness_bytes_saved || 0).toLocaleString()} B`;
         $('livePrunedSub').textContent = `${s.chain.pruned_blocks_count} witness-pruned block(s)`;
         $('liveDiffBits').textContent = `${s.chain.next_difficulty_bits} bits`;

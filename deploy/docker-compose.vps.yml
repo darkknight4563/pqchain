@@ -24,12 +24,17 @@ services:
       - --faucet-wallet=${PQCHAIN_FAUCET_WALLET:-}
       - --mine=${PQCHAIN_MINE_ADDRESS:-}
       - --mine-threads=${PQCHAIN_MINE_THREADS:-1}
+      - --stratum=${PQCHAIN_STRATUM_BIND:-}
+      - --stratum-address=${PQCHAIN_STRATUM_ADDRESS:-}
+      - --stratum-share-diff=${PQCHAIN_STRATUM_SHARE_DIFF:-18}
       - --treasury-address=${PQCHAIN_TREASURY_ADDRESS:-}
       - --treasury-bps=${PQCHAIN_TREASURY_BPS:-0}
       - --treasury-sunset=${PQCHAIN_TREASURY_SUNSET:-420000}
     ports:
       # Public ML-KEM-768 encrypted P2P port
       - "19001:19001"
+      # Optional public Stratum v1 TCP mining pool port
+      - "3333:3333"
     volumes:
       - pqchain_seed_data:/data
     environment:

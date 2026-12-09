@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handlePublicFaucetRequest } from "./faucet.js";
+import { checkEdgeMiningRateLimit, resetMiningRateLimiter } from "./ratelimit.js";
 
 const BASE_ENV = {
   PUBLIC_SEED_RPC: "https://seed1.pqchain.net",
@@ -98,4 +99,29 @@ test("ignores client-supplied client_ip and extra fields, sets Bearer auth, and 
   });
   const body = await resp.json();
   assert.match(body.error, /cooldown/i);
+});
+
+test("edge rate limiter enforces 30/min on /api/mining/template and 20/min on /api/mining/submit per IP", async () => {
+  resetMiningRateLimiter();
+  const baseTime = 1_700_000_000_000;
+  const makeReq = (path, ip) =>
+    new Request(`https://pqchain.net${path}`, {
+      method: path.includes("submit") ? "POST" : "GET",
+      headers: { "CF-Connecting-IP": ip },
+    });
+
+  for (let i = 0; i < 30; i++) {
+    assert.equal(checkEdgeMiningRateLimit(makeReq("/api/mining/template", "198.51.100.1"), "/api/mining/template", baseTime + i * 100), null);
+  }
+  const limitedTpl = checkEdgeMiningRateLimit(makeReq("/api/mining/template", "198.51.100.1"), "/api/mining/template", baseTime + 5000);
+  assert.equal(limitedTpl?.status, 429);
+  assert.equal(checkEdgeMiningRateLimit(makeReq("/api/mining/template", "198.51.100.2"), "/api/mining/template", baseTime + 5000), null);
+
+  for (let i = 0; i < 20; i++) {
+    assert.equal(checkEdgeMiningRateLimit(makeReq("/api/mining/submit", "198.51.100.9"), "/api/mining/submit", baseTime + i * 100), null);
+  }
+  const limitedSubmit = checkEdgeMiningRateLimit(makeReq("/api/mining/submit", "198.51.100.9"), "/api/mining/submit", baseTime + 5000);
+  assert.equal(limitedSubmit?.status, 429);
+  // After 61s window expires, same IP is allowed again.
+  assert.equal(checkEdgeMiningRateLimit(makeReq("/api/mining/submit", "198.51.100.9"), "/api/mining/submit", baseTime + 65_000), null);
 });
