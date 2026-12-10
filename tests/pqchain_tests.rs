@@ -4561,3 +4561,136 @@ async fn mining_rpc_rate_limits_cheap_pow_guard_and_20x_retarget_smoothness() {
     srv.abort();
     let _ = std::fs::remove_dir_all(&tmp_root);
 }
+
+#[tokio::test]
+async fn p2p_ping_pong_heartbeat_updates_peer_height_and_drops_stalled_peer() {
+    let tmp_root = std::env::temp_dir().join(format!(
+        "pqchain_test_p2p_heartbeat_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_root);
+
+    // Part A: Live Ping/Pong heartbeat keeps peers alive past read_timeout AND updates non-mining
+    // peer's reported height in `/api/peers` (fixing stale initial-Hello height display).
+    let p2p_a = format!("127.0.0.1:{}", find_free_port().await);
+    let p2p_b = format!("127.0.0.1:{}", find_free_port().await);
+    let hb_opts = NodeOptions {
+        p2p_heartbeat_secs: 1,
+        p2p_read_timeout_secs: 3,
+        ..NodeOptions::default()
+    };
+    let node_a = NodeState::new_with_options(
+        tmp_root.join("node_a"),
+        p2p_a.clone(),
+        format!("127.0.0.1:{}", find_free_port().await),
+        fast_config(),
+        None,
+        hb_opts.clone(),
+    )
+    .unwrap();
+    let node_b = NodeState::new_with_options(
+        tmp_root.join("node_b"),
+        p2p_b.clone(),
+        format!("127.0.0.1:{}", find_free_port().await),
+        fast_config(),
+        None,
+        hb_opts,
+    )
+    .unwrap();
+
+    node_a.start_background_services(vec![]).await.unwrap();
+    node_b
+        .start_background_services(vec![p2p_a.clone()])
+        .await
+        .unwrap();
+
+    for _ in 0..40 {
+        if node_a.list_peers().await.len() == 1 && node_b.list_peers().await.len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(node_a.list_peers().await.len(), 1);
+    assert_eq!(node_a.list_peers().await[0].height, 0);
+
+    // Mine 2 blocks on Node A; Node B never mines (just like seed2), only syncs.
+    let miner = PqKeypair::generate().unwrap();
+    node_a.mine_one_block(&miner.address(), None).await.unwrap();
+    node_a.mine_one_block(&miner.address(), None).await.unwrap();
+
+    // Wait up to 4s to verify Node A's peer entry for non-mining Node B updates from 0 -> 2 via Ping/Pong.
+    let mut updated = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let peers_a = node_a.list_peers().await;
+        if peers_a.len() == 1 && peers_a[0].height == 2 && node_b.chain.read().await.height() == 2 {
+            updated = true;
+            break;
+        }
+    }
+    assert!(
+        updated,
+        "Node A must update non-mining Node B's reported height to 2 via Ping/Pong heartbeat"
+    );
+
+    // Part B: A silent/stalled peer (no Ping/Pong or traffic for > read_timeout) is closed cleanly.
+    let p2p_c = format!("127.0.0.1:{}", find_free_port().await);
+    let p2p_d = format!("127.0.0.1:{}", find_free_port().await);
+    let node_c = NodeState::new_with_options(
+        tmp_root.join("node_c"),
+        p2p_c.clone(),
+        format!("127.0.0.1:{}", find_free_port().await),
+        fast_config(),
+        None,
+        NodeOptions {
+            p2p_heartbeat_secs: 60,
+            p2p_read_timeout_secs: 2,
+            ..NodeOptions::default()
+        },
+    )
+    .unwrap();
+    let node_d = NodeState::new_with_options(
+        tmp_root.join("node_d"),
+        p2p_d.clone(),
+        format!("127.0.0.1:{}", find_free_port().await),
+        fast_config(),
+        None,
+        NodeOptions {
+            p2p_heartbeat_secs: 60,
+            p2p_read_timeout_secs: 60,
+            ..NodeOptions::default()
+        },
+    )
+    .unwrap();
+
+    node_c.start_background_services(vec![]).await.unwrap();
+    node_d.start_background_services(vec![]).await.unwrap();
+    node_d.connect_peer(p2p_c.clone()).await.unwrap();
+
+    for _ in 0..40 {
+        if node_c.list_peers().await.len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(node_c.list_peers().await.len(), 1);
+
+    // Wait past Node C's 2s read timeout; silent peer must be dropped automatically.
+    let mut dropped = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if node_c.list_peers().await.is_empty() {
+            dropped = true;
+            break;
+        }
+    }
+    assert!(
+        dropped,
+        "Node C must drop a stalled P2P peer after read_timeout expires"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp_root);
+}

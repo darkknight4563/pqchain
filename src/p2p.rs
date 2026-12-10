@@ -460,6 +460,23 @@ async fn handle_peer_connection(
         }
     });
 
+    // Heartbeat task: periodically sends `Ping(local_height)` so peers stay liveness-checked
+    // and `/api/peers` reflects live synced heights rather than stale initial `Hello` heights.
+    let heartbeat_interval = Duration::from_secs(state.options.p2p_heartbeat_secs.max(1));
+    let out_tx_hb = out_tx.clone();
+    let state_hb = Arc::clone(&state);
+    let heartbeat_handle = tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(heartbeat_interval);
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            let height = state_hb.chain.read().await.height();
+            if out_tx_hb.send(P2pMessage::Ping(height)).await.is_err() {
+                break;
+            }
+        }
+    });
+
     // Send our Hello message + initial GetPeers discovery request immediately after auth succeeds.
     let hello = {
         let chain = state.chain.read().await;
@@ -486,11 +503,22 @@ async fn handle_peer_connection(
     let mut last_headers_was_full = false;
     let rate_limit_max = state.options.p2p_rate_limit_max_msgs.max(1);
     let rate_limit_window = Duration::from_secs(state.options.p2p_rate_limit_window_secs.max(1));
+    let read_timeout = Duration::from_secs(state.options.p2p_read_timeout_secs.max(1));
 
     let loop_result: Result<()> = loop {
-        let ciphertext = match read_raw_frame(&mut reader).await {
-            Ok(c) => c,
-            Err(e) => break Err(e),
+        let ciphertext = match tokio::time::timeout(read_timeout, read_raw_frame(&mut reader)).await
+        {
+            Ok(Ok(c)) => c,
+            Ok(Err(e)) => break Err(e),
+            Err(_) => {
+                warn!(
+                    peer = %remote_addr,
+                    peer_id = %peer_node_id,
+                    timeout_secs = read_timeout.as_secs(),
+                    "P2P peer read timed out (no heartbeat or traffic); closing stalled connection"
+                );
+                break Err(PqChainError::Network("P2P peer read timed out".to_string()));
+            }
         };
         let plaintext = match aead_decrypt(&recv_key, recv_counter, &ciphertext) {
             Ok(p) => p,
@@ -963,16 +991,50 @@ async fn handle_peer_connection(
                     }
                 }
             }
-            P2pMessage::Ping(n) => {
-                let _ = out_tx.send(P2pMessage::Pong(n)).await;
+            P2pMessage::Ping(peer_height) => {
+                {
+                    let mut peers = state.peers.write().await;
+                    if let Some(info) = peers.get_mut(&session_key) {
+                        info.height = peer_height;
+                    }
+                }
+                let my_height = state.chain.read().await.height();
+                let _ = out_tx.send(P2pMessage::Pong(my_height)).await;
+                if peer_height > my_height && pending_block_hashes.is_empty() {
+                    let locator = state.chain.read().await.build_block_locator();
+                    let _ = out_tx
+                        .send(P2pMessage::GetHeaders {
+                            locator_hashes: locator,
+                            stop_hash: Hash256::ZERO,
+                        })
+                        .await;
+                }
             }
-            P2pMessage::Pong(_) => {}
+            P2pMessage::Pong(peer_height) => {
+                {
+                    let mut peers = state.peers.write().await;
+                    if let Some(info) = peers.get_mut(&session_key) {
+                        info.height = peer_height;
+                    }
+                }
+                let my_height = state.chain.read().await.height();
+                if peer_height > my_height && pending_block_hashes.is_empty() {
+                    let locator = state.chain.read().await.build_block_locator();
+                    let _ = out_tx
+                        .send(P2pMessage::GetHeaders {
+                            locator_hashes: locator,
+                            stop_hash: Hash256::ZERO,
+                        })
+                        .await;
+                }
+            }
         }
     };
 
     // Cleanup on disconnect.
     writer_handle.abort();
     relay_handle.abort();
+    heartbeat_handle.abort();
     let mut peers = state.peers.write().await;
     peers.remove(&session_key);
     loop_result

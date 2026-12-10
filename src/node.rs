@@ -52,6 +52,10 @@ pub struct NodeOptions {
     pub p2p_rate_limit_window_secs: u64,
     /// Duration in seconds for temporary IP bans after peer misbehavior score reaches 100.
     pub p2p_ban_duration_secs: u64,
+    /// Interval in seconds between P2P `Ping(local_height)` keepalive heartbeats.
+    pub p2p_heartbeat_secs: u64,
+    /// Idle read timeout in seconds before closing a stalled/half-open P2P TCP session.
+    pub p2p_read_timeout_secs: u64,
     /// Optional externally routable P2P address advertised in `Hello` (e.g. `seed1.pqchain.org:19001`).
     pub advertise_p2p_addr: Option<String>,
     /// Target maximum concurrent peer connections for automatic `GetPeers`/`Peers` discovery.
@@ -75,6 +79,8 @@ impl Default for NodeOptions {
             p2p_rate_limit_max_msgs: 600,
             p2p_rate_limit_window_secs: 10,
             p2p_ban_duration_secs: 600,
+            p2p_heartbeat_secs: 30,
+            p2p_read_timeout_secs: 90,
             advertise_p2p_addr: None,
             max_outbound_peers: 8,
             faucet: None,
