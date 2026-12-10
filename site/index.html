@@ -869,7 +869,7 @@ OP_ENDIF</pre>
             <div>
               <div style="font:600 12px var(--mono); color:var(--g3); margin-bottom:6px;">2. Mine with all CPU cores (one-liner via Solo Stratum — direct payouts to your pq1 address — OR full node)</div>
               <pre style="margin:0; padding:12px 14px; border-radius:12px; background:#06060d; border:1px solid var(--line); overflow-x:auto; font:12px/1.55 var(--mono); color:#d9e2ff;"># Fastest: mine directly against Solo Stratum v1 (all CPU cores, direct on-chain payouts)
-docker run --rm --pull=always ghcr.io/darkknight4563/pqchain:latest miner --address &lt;YOUR_PQ1_ADDRESS&gt; --stratum stratum+tcp://seed1.pqchain.net:3333 --worker rig1 --threads 0
+docker run --rm --init --pull=always ghcr.io/darkknight4563/pqchain:latest miner --address &lt;YOUR_PQ1_ADDRESS&gt; --stratum stratum+tcp://seed1.pqchain.net:3333 --worker rig1 --threads 0
 
 # Or run a full validating P2P node + multi-core solo miner
 docker run -d --pull=always --name pqchain-miner --restart unless-stopped -v pqchain-miner-data:/data -p 19001:19001 -p 127.0.0.1:8081:8081 ghcr.io/darkknight4563/pqchain:latest node --config /etc/pqchain/testnet.json --data-dir /data --p2p 0.0.0.0:19001 --rpc 0.0.0.0:8081 --bootstrap-peers seed1.pqchain.net:19001,seed2.pqchain.net:19001 --mine &lt;YOUR_PQ1_ADDRESS&gt; --mine-threads 0</pre>

@@ -46,18 +46,18 @@ docker exec pqchain-miner pqchain balance --address <YOUR_PQ1_ADDRESS> --node ht
 Mine across **all CPU cores** (`--threads 0`) directly against the public Solo Stratum v1 server (`seed1.pqchain.net:3333`) or any PQChain node without syncing a separate node. Every block you find pays the coinbase **directly to your own `pq1...` address on-chain** (zero custody):
 ```bash
 # Fastest: multi-core Solo Stratum v1 mining (direct on-chain payouts to your pq1... address)
-docker run --rm --pull=always ghcr.io/darkknight4563/pqchain:latest \
+docker run --rm --init --pull=always ghcr.io/darkknight4563/pqchain:latest \
   miner --address <YOUR_PQ1_ADDRESS> --stratum stratum+tcp://seed1.pqchain.net:3333 --worker rig1 --threads 0
 
 # Or multi-core remote mining via HTTP getblocktemplate / submitblock
-docker run --rm --pull=always ghcr.io/darkknight4563/pqchain:latest \
+docker run --rm --init --pull=always ghcr.io/darkknight4563/pqchain:latest \
   miner --address <YOUR_PQ1_ADDRESS> --node https://seed1.pqchain.net --threads 0
 
 # Or enable multi-core mining on your full node (--mine-threads 0 = all CPU cores)
 # and/or host a Solo Stratum v1 TCP server on port 3333:
 pqchain node --config /etc/pqchain/testnet.json \
   --mine <YOUR_PQ1_ADDRESS> --mine-threads 0 \
-  --stratum 0.0.0.0:3333 --stratum-address <POOL_PQ1_ADDRESS> --stratum-share-diff 18
+  --stratum 0.0.0.0:3333 --stratum-address <POOL_PQ1_ADDRESS> --stratum-share-diff 22
 ```
 
 ## Cryptographic Stack

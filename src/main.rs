@@ -116,8 +116,8 @@ enum Commands {
         /// Pool payout pq1... address for Stratum v1 blocks (defaults to --mine address if omitted)
         #[arg(long)]
         stratum_address: Option<String>,
-        /// Stratum v1 share difficulty in equivalent leading zero bits (default 18)
-        #[arg(long, default_value_t = 18)]
+        /// Stratum v1 share difficulty in equivalent leading zero bits (default 22)
+        #[arg(long, default_value_t = 22)]
         stratum_share_diff: u32,
     },
 

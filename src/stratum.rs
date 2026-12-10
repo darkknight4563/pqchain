@@ -715,6 +715,39 @@ async fn write_raw_line(writer: &mut tokio::net::tcp::OwnedWriteHalf, line: &str
     Ok(())
 }
 
+#[derive(Default)]
+struct MinerTelemetry {
+    accepted_shares: u64,
+    rejected_shares: u64,
+    blocks_submitted: u64,
+    current_height: u64,
+    current_share_diff: u32,
+    current_net_diff: u32,
+    last_hashrate_hps: f64,
+}
+
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    let _ = s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
 /// Standalone multi-core Stratum v1 miner client (`pqchain miner --stratum ...`).
 pub async fn run_stratum_miner_client(
     stratum_url: &str,
@@ -737,33 +770,62 @@ pub async fn run_stratum_miner_client(
         .to_string();
     let thread_count = resolve_mining_threads(threads);
 
-    println!(
-        "PQChain Multi-Core Stratum v1 Miner ({thread_count} thread(s)) -> {endpoint} as {worker_id} (direct on-chain payouts)"
-    );
+    println!("PQChain Multi-Core Solo Stratum v1 Miner ({thread_count} thread(s)) -> {endpoint}");
+    println!("  Payout address : {canonical_addr} (direct on-chain coinbase)");
+    println!("  Worker         : {worker_id}");
+    println!("  Press Ctrl+C to stop cleanly.");
 
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        wait_for_shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    });
+
+    let mut telemetry = MinerTelemetry::default();
     let mut backoff_secs = 2u64;
     loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
         match run_stratum_miner_session(
             &endpoint,
             &canonical_addr,
             &worker_id,
             thread_count,
             &mut backoff_secs,
+            &mut telemetry,
+            &mut shutdown_rx,
         )
         .await
         {
-            Ok(()) => return Ok(()),
+            Ok(()) => break,
             Err(PqChainError::InvalidTransaction(msg)) => {
                 // Fatal authorization error (bad address/worker) — do not loop forever.
                 return Err(PqChainError::Network(msg));
             }
             Err(err) => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
                 eprintln!("Stratum connection lost ({err}); reconnecting in {backoff_secs}s...");
-                tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                    _ = shutdown_rx.changed() => {
+                        if *shutdown_rx.borrow() {
+                            break;
+                        }
+                    }
+                }
                 backoff_secs = (backoff_secs * 2).min(10);
             }
         }
     }
+
+    println!(
+        "\nMiner stopped cleanly. Accepted shares: {} | Rejected: {} | Blocks found: {}",
+        telemetry.accepted_shares, telemetry.rejected_shares, telemetry.blocks_submitted
+    );
+    Ok(())
 }
 
 async fn run_stratum_miner_session(
@@ -772,10 +834,19 @@ async fn run_stratum_miner_session(
     worker_id: &str,
     thread_count: usize,
     backoff_secs: &mut u64,
+    telemetry: &mut MinerTelemetry,
+    shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
 ) -> Result<()> {
-    let stream = TcpStream::connect(endpoint).await.map_err(|e| {
-        PqChainError::Network(format!("failed to connect to Stratum pool {endpoint}: {e}"))
-    })?;
+    let stream = tokio::select! {
+        res = TcpStream::connect(endpoint) => {
+            res.map_err(|e| {
+                PqChainError::Network(format!("failed to connect to Stratum pool {endpoint}: {e}"))
+            })?
+        }
+        _ = shutdown_rx.changed() => {
+            return Ok(());
+        }
+    };
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
 
@@ -790,14 +861,37 @@ async fn run_stratum_miner_session(
     )
     .await?;
 
-    let (share_tx, mut share_rx) = tokio::sync::mpsc::channel::<(String, u64, u64, f64, bool)>(32);
+    let (share_tx, mut share_rx) = tokio::sync::mpsc::channel::<(String, u64, u64, f64, bool)>(64);
     let mut active_cancel: Option<Arc<AtomicBool>> = None;
     let mut submit_seq = 10u64;
     let mut line = String::new();
+    let mut last_printed_height = 0u64;
+    let mut status_ticker = tokio::time::interval(Duration::from_secs(5));
+    status_ticker.tick().await;
 
     let session_res: Result<()> = loop {
         line.clear();
         tokio::select! {
+            biased;
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break Ok(());
+                }
+            }
+            _ = status_ticker.tick() => {
+                if telemetry.current_height > 0 {
+                    println!(
+                        "[status] height=#{} (net={}b, share={}b) | {:.2} MH/s | shares: {} accepted / {} rejected | blocks found: {}",
+                        telemetry.current_height,
+                        telemetry.current_net_diff,
+                        telemetry.current_share_diff,
+                        telemetry.last_hashrate_hps / 1_000_000.0,
+                        telemetry.accepted_shares,
+                        telemetry.rejected_shares,
+                        telemetry.blocks_submitted
+                    );
+                }
+            }
             read_res = reader.read_line(&mut line) => {
                 let n = match read_res {
                     Ok(n) => n,
@@ -826,6 +920,9 @@ async fn run_stratum_miner_session(
                     let Some(share_target) = U256::from_compact(share_compact) else { continue };
 
                     *backoff_secs = 2;
+                    telemetry.current_height = height;
+                    telemetry.current_share_diff = difficulty_bits_from_compact(share_compact);
+                    telemetry.current_net_diff = difficulty_bits_from_compact(net_compact);
 
                     if let Some(prev) = active_cancel.take() {
                         prev.store(true, Ordering::Relaxed);
@@ -835,11 +932,14 @@ async fn run_stratum_miner_session(
                     let tx_out = share_tx.clone();
                     let jid = job_id.clone();
 
-                    println!(
-                        "New Stratum job #{jid} (height #{height}, share_diff={}b, net_diff={}b)",
-                        difficulty_bits_from_compact(share_compact),
-                        difficulty_bits_from_compact(net_compact)
-                    );
+                    if height != last_printed_height {
+                        last_printed_height = height;
+                        println!(
+                            "Mining block #{height} (job=#{jid}, net_diff={}b, share_diff={}b)",
+                            telemetry.current_net_diff,
+                            telemetry.current_share_diff
+                        );
+                    }
                     tokio::task::spawn_blocking(move || {
                         let prefix_hasher = build_prefix_hasher(&prefix);
                         let mut start_nonce = 0u64;
@@ -874,26 +974,20 @@ async fn run_stratum_miner_session(
                     } else if id >= 10 {
                         let ok = msg.get("result") == Some(&Value::Bool(true));
                         if ok {
-                            println!("  [ACCEPTED] share req #{id}");
+                            telemetry.accepted_shares = telemetry.accepted_shares.saturating_add(1);
                         } else {
-                            println!(
-                                "  [REJECTED] share req #{id}: {}",
-                                msg.get("error").cloned().unwrap_or(Value::Null)
-                            );
+                            telemetry.rejected_shares = telemetry.rejected_shares.saturating_add(1);
                         }
                     }
                 }
             }
             Some((job_id, height, nonce, hashrate_hps, meets_net)) = share_rx.recv() => {
                 submit_seq = submit_seq.saturating_add(1);
+                telemetry.last_hashrate_hps = hashrate_hps;
                 if meets_net {
+                    telemetry.blocks_submitted = telemetry.blocks_submitted.saturating_add(1);
                     println!(
-                        "*** BLOCK FOUND at height #{height}! Submitting job=#{job_id} nonce=0x{nonce:016x} ({:.2} MH/s) -> direct payout to {canonical_addr} ***",
-                        hashrate_hps / 1_000_000.0
-                    );
-                } else {
-                    println!(
-                        "Submitting share job=#{job_id} nonce=0x{nonce:016x} ({:.2} MH/s)",
+                        "*** BLOCK FOUND at height #{height}! job=#{job_id} nonce=0x{nonce:016x} ({:.2} MH/s) -> direct payout to {canonical_addr} ***",
                         hashrate_hps / 1_000_000.0
                     );
                 }

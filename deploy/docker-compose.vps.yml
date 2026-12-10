@@ -26,7 +26,7 @@ services:
       - --mine-threads=${PQCHAIN_MINE_THREADS:-1}
       - --stratum=${PQCHAIN_STRATUM_BIND:-}
       - --stratum-address=${PQCHAIN_STRATUM_ADDRESS:-}
-      - --stratum-share-diff=${PQCHAIN_STRATUM_SHARE_DIFF:-18}
+      - --stratum-share-diff=${PQCHAIN_STRATUM_SHARE_DIFF:-22}
       - --treasury-address=${PQCHAIN_TREASURY_ADDRESS:-}
       - --treasury-bps=${PQCHAIN_TREASURY_BPS:-0}
       - --treasury-sunset=${PQCHAIN_TREASURY_SUNSET:-420000}
