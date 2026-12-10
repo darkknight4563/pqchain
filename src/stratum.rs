@@ -23,6 +23,7 @@ use tracing::{debug, info, warn};
 
 const MAX_STRATUM_LINE_BYTES: usize = 16 * 1024;
 const MAX_ACTIVE_JOBS: usize = 32;
+const MAX_STRATUM_WORKERS: usize = 256;
 
 /// Configuration for the embedded Stratum v1 TCP mining pool server.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,6 +49,7 @@ pub struct StratumWorkerStats {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StratumStatsView {
     pub enabled: bool,
+    pub payout_mode: String,
     pub listen_addr: Option<String>,
     pub pool_address: Option<String>,
     pub share_difficulty_bits: u32,
@@ -75,6 +77,14 @@ struct StratumJob {
     submitted_nonces: HashSet<u64>,
 }
 
+#[derive(Clone)]
+struct AuthorizedWorker {
+    worker_name: String,
+    address: String,
+    scheme: SignatureScheme,
+    recipient_hash: Hash256,
+}
+
 struct WorkerLedgerEntry {
     worker: String,
     address: String,
@@ -94,18 +104,19 @@ struct StratumLedger {
     blocks_found: u64,
 }
 
-/// Pure-Rust Stratum v1 TCP mining pool server backed by a live `NodeState`.
+/// Pure-Rust Stratum v1 TCP solo-payout mining server backed by a live `NodeState`.
+///
+/// Every authorized worker receives per-worker block templates whose coinbase pays directly to
+/// that worker's own `pq1...` address on-chain (zero-custody direct payouts).
 pub struct StratumServer {
     pub config: StratumConfig,
-    pool_scheme: SignatureScheme,
-    pool_recipient_hash: Hash256,
     bound_addr: RwLock<Option<String>>,
     connected_workers: AtomicUsize,
     next_job_seq: AtomicU64,
     next_sub_seq: AtomicU64,
-    jobs: RwLock<VecDeque<StratumJob>>,
+    latest_job_id: RwLock<Option<String>>,
     ledger: Mutex<StratumLedger>,
-    notify_tx: broadcast::Sender<String>,
+    notify_tx: broadcast::Sender<bool>,
 }
 
 impl StratumServer {
@@ -118,13 +129,11 @@ impl StratumServer {
         let (notify_tx, _) = broadcast::channel(64);
         Ok(Arc::new(Self {
             config,
-            pool_scheme: scheme,
-            pool_recipient_hash: recipient_hash,
             bound_addr: RwLock::new(None),
             connected_workers: AtomicUsize::new(0),
             next_job_seq: AtomicU64::new(1),
             next_sub_seq: AtomicU64::new(1),
-            jobs: RwLock::new(VecDeque::new()),
+            latest_job_id: RwLock::new(None),
             ledger: Mutex::new(StratumLedger::default()),
             notify_tx,
         }))
@@ -137,7 +146,7 @@ impl StratumServer {
             .await
             .clone()
             .or_else(|| Some(self.config.listen_addr.clone()));
-        let current_job_id = self.jobs.read().await.back().map(|j| j.job_id.clone());
+        let current_job_id = self.latest_job_id.read().await.clone();
         let ledger = self.ledger.lock().await;
         let now = Instant::now();
         let mut workers: Vec<StratumWorkerStats> = ledger
@@ -171,6 +180,7 @@ impl StratumServer {
 
         StratumStatsView {
             enabled: true,
+            payout_mode: "solo_direct".to_string(),
             listen_addr,
             pool_address: Some(self.config.pool_address.clone()),
             share_difficulty_bits: self.config.share_difficulty_bits,
@@ -184,13 +194,28 @@ impl StratumServer {
         }
     }
 
-    async fn build_and_publish_job(&self, state: &NodeState, clean_jobs: bool) -> StratumJob {
+    async fn current_effective_share_bits(&self, state: &NodeState) -> u32 {
+        let network_compact = state.chain.read().await.next_compact_target();
+        let network_target = U256::from_compact(network_compact).unwrap_or(U256::MAX);
+        let requested_share_compact =
+            compact_target_from_difficulty_bits(self.config.share_difficulty_bits);
+        let requested_share_target =
+            U256::from_compact(requested_share_compact).unwrap_or(U256::MAX);
+        if requested_share_target < network_target {
+            difficulty_bits_from_compact(network_compact)
+        } else {
+            difficulty_bits_from_compact(requested_share_compact)
+        }
+    }
+
+    async fn build_worker_job(&self, state: &NodeState, worker: &AuthorizedWorker) -> StratumJob {
+        let worker_tag = sanitize_worker_tag(&worker.worker_name);
         let block_template = {
             let chain = state.chain.read().await;
             chain.create_block_template(
-                self.pool_scheme,
-                self.pool_recipient_hash,
-                Some(format!("stratum pool {}", state.node_id)),
+                worker.scheme,
+                worker.recipient_hash,
+                Some(format!("stratum solo {worker_tag} via {}", state.node_id)),
             )
         };
         let network_compact_target = block_template.header.compact_target;
@@ -210,8 +235,11 @@ impl StratumServer {
         let prefix = header_prefix_bytes(&block_template.header);
         let prefix_hasher = build_prefix_hasher(&prefix);
         let seq = self.next_job_seq.fetch_add(1, Ordering::Relaxed);
-        let job = StratumJob {
-            job_id: format!("{seq:08x}"),
+        let job_id = format!("{seq:08x}");
+        *self.latest_job_id.write().await = Some(job_id.clone());
+
+        StratumJob {
+            job_id,
             height: block_template.header.height,
             prev_hash: block_template.header.prev_hash,
             header_prefix_hex: hex::encode(prefix),
@@ -222,22 +250,7 @@ impl StratumServer {
             prefix_hasher,
             block_template,
             submitted_nonces: HashSet::new(),
-        };
-
-        {
-            let mut jobs = self.jobs.write().await;
-            if clean_jobs {
-                jobs.clear();
-            }
-            if jobs.len() >= MAX_ACTIVE_JOBS {
-                jobs.pop_front();
-            }
-            jobs.push_back(job.clone());
         }
-
-        let notify_line = format_notify_line(&job, clean_jobs);
-        let _ = self.notify_tx.send(notify_line);
-        job
     }
 
     /// Start the Stratum v1 TCP listener and background tip-change job broadcaster.
@@ -253,24 +266,23 @@ impl StratumServer {
         let local_addr = listener.local_addr()?;
         *self.bound_addr.write().await = Some(local_addr.to_string());
 
-        // Publish initial job immediately.
-        let initial_job = self.build_and_publish_job(&state, true).await;
+        let initial_height = state.chain.read().await.height() + 1;
         info!(
             listen = %local_addr,
-            pool_address = %self.config.pool_address,
+            payout_mode = "solo_direct",
             share_diff = self.config.share_difficulty_bits,
-            height = initial_job.height,
-            "Stratum v1 mining pool server listening"
+            next_height = initial_height,
+            "Stratum v1 solo-payout mining server listening"
         );
 
-        // Tip watcher: publish fresh jobs immediately whenever the canonical tip hash changes.
+        // Tip watcher: notify all connected workers immediately whenever the tip or mempool changes.
         let srv_watch = Arc::clone(self);
         let state_watch = Arc::clone(&state);
         tokio::spawn(async move {
             let mut last_tip = state_watch.chain.read().await.tip().hash();
             let mut last_mempool_len = state_watch.chain.read().await.mempool.len();
             loop {
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
                 let (cur_tip, cur_mempool_len) = {
                     let chain = state_watch.chain.read().await;
                     (chain.tip().hash(), chain.mempool.len())
@@ -278,21 +290,28 @@ impl StratumServer {
                 if cur_tip != last_tip {
                     last_tip = cur_tip;
                     last_mempool_len = cur_mempool_len;
-                    srv_watch.build_and_publish_job(&state_watch, true).await;
+                    let _ = srv_watch.notify_tx.send(true);
                 } else if cur_mempool_len != last_mempool_len {
                     last_mempool_len = cur_mempool_len;
-                    srv_watch.build_and_publish_job(&state_watch, false).await;
+                    let _ = srv_watch.notify_tx.send(false);
                 }
             }
         });
 
-        // TCP accept loop.
+        // TCP accept loop with connection cap.
         let srv_accept = Arc::clone(self);
         let state_accept = Arc::clone(&state);
         tokio::spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((stream, peer_addr)) => {
+                        if srv_accept.connected_workers.load(Ordering::Relaxed)
+                            >= MAX_STRATUM_WORKERS
+                        {
+                            debug!(peer = %peer_addr, "Stratum worker limit reached; dropping connection");
+                            drop(stream);
+                            continue;
+                        }
                         let srv = Arc::clone(&srv_accept);
                         let st = Arc::clone(&state_accept);
                         tokio::spawn(async move {
@@ -324,6 +343,35 @@ impl StratumServer {
         result
     }
 
+    async fn push_worker_job(
+        &self,
+        state: &NodeState,
+        worker: &AuthorizedWorker,
+        session_jobs: &mut VecDeque<StratumJob>,
+        write_half: &mut tokio::net::tcp::OwnedWriteHalf,
+        clean_jobs: bool,
+    ) -> Result<()> {
+        let job = self.build_worker_job(state, worker).await;
+        let eff_diff = difficulty_bits_from_compact(job.share_compact_target);
+        let notify_line = format_notify_line(&job, clean_jobs);
+        if clean_jobs {
+            session_jobs.clear();
+        }
+        if session_jobs.len() >= MAX_ACTIVE_JOBS {
+            session_jobs.pop_front();
+        }
+        session_jobs.push_back(job);
+
+        let diff_msg = json!({
+            "id": null,
+            "method": "mining.set_difficulty",
+            "params": [eff_diff]
+        });
+        write_json_line(write_half, &diff_msg).await?;
+        write_raw_line(write_half, &notify_line).await?;
+        Ok(())
+    }
+
     async fn run_client_session(
         &self,
         state: Arc<NodeState>,
@@ -337,7 +385,8 @@ impl StratumServer {
         let extranonce1 = sub_id.clone();
 
         let mut subscribed = false;
-        let mut authorized_worker: Option<(String, String)> = None;
+        let mut authorized_worker: Option<AuthorizedWorker> = None;
+        let mut session_jobs: VecDeque<StratumJob> = VecDeque::new();
         let mut line = String::new();
 
         loop {
@@ -378,33 +427,43 @@ impl StratumServer {
                             });
                             write_json_line(&mut write_half, &resp).await?;
 
-                            let latest_job = self.jobs.read().await.back().cloned();
-                            if let Some(job) = latest_job {
-                                let eff_diff = difficulty_bits_from_compact(job.share_compact_target);
+                            if let Some(ref worker) = authorized_worker {
+                                self.push_worker_job(&state, worker, &mut session_jobs, &mut write_half, true).await?;
+                            } else {
+                                let eff_diff = self.current_effective_share_bits(&state).await;
                                 let diff_msg = json!({
                                     "id": null,
                                     "method": "mining.set_difficulty",
                                     "params": [eff_diff]
                                 });
                                 write_json_line(&mut write_half, &diff_msg).await?;
-                                write_raw_line(&mut write_half, &format_notify_line(&job, true)).await?;
                             }
                         }
                         "mining.authorize" => {
                             let worker_raw = params.first().and_then(Value::as_str).unwrap_or("").trim();
                             let addr_part = worker_raw.split('.').next().unwrap_or("").trim();
                             match decode_address(addr_part) {
-                                Ok((scheme, hash)) => {
-                                    let canonical = encode_address(scheme, &hash);
+                                Ok((scheme, recipient_hash)) => {
+                                    let canonical = encode_address(scheme, &recipient_hash);
                                     let worker_name = if worker_raw.is_empty() {
                                         canonical.clone()
                                     } else {
                                         worker_raw.to_string()
                                     };
-                                    authorized_worker = Some((worker_name.clone(), canonical.clone()));
-                                    debug!(peer = %peer_addr, worker = %worker_name, "Stratum worker authorized");
+                                    let worker = AuthorizedWorker {
+                                        worker_name: worker_name.clone(),
+                                        address: canonical,
+                                        scheme,
+                                        recipient_hash,
+                                    };
+                                    authorized_worker = Some(worker.clone());
+                                    debug!(peer = %peer_addr, worker = %worker_name, "Stratum worker authorized (solo direct payout)");
                                     let resp = json!({"id": id, "result": true, "error": null});
                                     write_json_line(&mut write_half, &resp).await?;
+
+                                    if subscribed {
+                                        self.push_worker_job(&state, &worker, &mut session_jobs, &mut write_half, true).await?;
+                                    }
                                 }
                                 Err(_) => {
                                     let resp = json!({
@@ -417,7 +476,7 @@ impl StratumServer {
                             }
                         }
                         "mining.submit" => {
-                            let Some((ref worker_name, ref worker_addr)) = authorized_worker else {
+                            let Some(ref worker) = authorized_worker else {
                                 let resp = json!({
                                     "id": id,
                                     "result": false,
@@ -429,7 +488,7 @@ impl StratumServer {
                             let job_id = params.get(1).and_then(Value::as_str).unwrap_or("").trim();
                             let nonce_str = params.get(2).and_then(Value::as_str).unwrap_or("").trim();
                             let Some(nonce) = parse_nonce_hex(nonce_str) else {
-                                self.record_rejection(worker_name, worker_addr).await;
+                                self.record_rejection(&worker.worker_name, &worker.address).await;
                                 let resp = json!({
                                     "id": id,
                                     "result": false,
@@ -440,14 +499,21 @@ impl StratumServer {
                             };
 
                             let submit_outcome = self
-                                .validate_and_record_share(&state, worker_name, worker_addr, job_id, nonce)
+                                .validate_and_record_share(
+                                    &state,
+                                    &mut session_jobs,
+                                    &worker.worker_name,
+                                    &worker.address,
+                                    job_id,
+                                    nonce,
+                                )
                                 .await;
                             match submit_outcome {
                                 Ok(found_block) => {
                                     let resp = json!({"id": id, "result": true, "error": null});
                                     write_json_line(&mut write_half, &resp).await?;
                                     if found_block {
-                                        self.build_and_publish_job(&state, true).await;
+                                        let _ = self.notify_tx.send(true);
                                     }
                                 }
                                 Err((code, msg)) => {
@@ -470,9 +536,14 @@ impl StratumServer {
                         }
                     }
                 }
-                notify_res = notify_rx.recv(), if subscribed => {
-                    if let Ok(notify_line) = notify_res {
-                        write_raw_line(&mut write_half, &notify_line).await?;
+                notify_res = notify_rx.recv(), if subscribed && authorized_worker.is_some() => {
+                    let clean_jobs = match notify_res {
+                        Ok(clean) => clean,
+                        Err(broadcast::error::RecvError::Lagged(_)) => true,
+                        Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                    };
+                    if let Some(ref worker) = authorized_worker {
+                        self.push_worker_job(&state, worker, &mut session_jobs, &mut write_half, clean_jobs).await?;
                     }
                 }
             }
@@ -501,27 +572,24 @@ impl StratumServer {
     async fn validate_and_record_share(
         &self,
         state: &Arc<NodeState>,
+        session_jobs: &mut VecDeque<StratumJob>,
         worker_name: &str,
         worker_addr: &str,
         job_id: &str,
         nonce: u64,
     ) -> std::result::Result<bool, (u32, String)> {
         let (candidate_block, share_bits, meets_network) = {
-            let mut jobs = self.jobs.write().await;
-            let Some(job) = jobs.iter_mut().find(|j| j.job_id == job_id) else {
-                drop(jobs);
+            let Some(job) = session_jobs.iter_mut().find(|j| j.job_id == job_id) else {
                 self.record_rejection(worker_name, worker_addr).await;
                 return Err((21, format!("stale or unknown job '{job_id}'")));
             };
             if !job.submitted_nonces.insert(nonce) {
-                drop(jobs);
                 self.record_rejection(worker_name, worker_addr).await;
                 return Err((22, "duplicate share".to_string()));
             }
             let hash = pow_hash_from_prefix(&job.prefix_hasher, nonce);
             let hash_u256 = U256::from_be_bytes(*hash.as_bytes());
             if hash_u256 > job.share_target {
-                drop(jobs);
                 self.record_rejection(worker_name, worker_addr).await;
                 return Err((23, "low difficulty share".to_string()));
             }
@@ -540,8 +608,9 @@ impl StratumServer {
                     accepted_block = true;
                     info!(
                         worker = %worker_name,
+                        payout_address = %worker_addr,
                         height = blk_height,
-                        "Stratum worker found valid Protocol v4 block!"
+                        "Stratum worker found valid Protocol v4 block (direct on-chain payout)!"
                     );
                 }
                 Err(e) => {
@@ -581,6 +650,23 @@ impl StratumServer {
         }
 
         Ok(accepted_block)
+    }
+}
+
+fn sanitize_worker_tag(worker_name: &str) -> String {
+    let raw = match worker_name.split_once('.') {
+        Some((_, suffix)) if !suffix.trim().is_empty() => suffix.trim(),
+        _ => worker_name.trim(),
+    };
+    let clean: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .take(24)
+        .collect();
+    if clean.is_empty() {
+        "worker".to_string()
+    } else {
+        clean
     }
 }
 
@@ -639,7 +725,7 @@ pub async fn run_stratum_miner_client(
     let (scheme, hash) = decode_address(payout_address)?;
     let canonical_addr = encode_address(scheme, &hash);
     let worker_id = if worker_name.trim().is_empty() {
-        canonical_addr
+        canonical_addr.clone()
     } else {
         format!("{canonical_addr}.{}", worker_name.trim())
     };
@@ -652,10 +738,42 @@ pub async fn run_stratum_miner_client(
     let thread_count = resolve_mining_threads(threads);
 
     println!(
-        "PQChain Multi-Core Stratum v1 Miner ({thread_count} thread(s)) -> {endpoint} as {worker_id}"
+        "PQChain Multi-Core Stratum v1 Miner ({thread_count} thread(s)) -> {endpoint} as {worker_id} (direct on-chain payouts)"
     );
 
-    let stream = TcpStream::connect(&endpoint).await.map_err(|e| {
+    let mut backoff_secs = 2u64;
+    loop {
+        match run_stratum_miner_session(
+            &endpoint,
+            &canonical_addr,
+            &worker_id,
+            thread_count,
+            &mut backoff_secs,
+        )
+        .await
+        {
+            Ok(()) => return Ok(()),
+            Err(PqChainError::InvalidTransaction(msg)) => {
+                // Fatal authorization error (bad address/worker) — do not loop forever.
+                return Err(PqChainError::Network(msg));
+            }
+            Err(err) => {
+                eprintln!("Stratum connection lost ({err}); reconnecting in {backoff_secs}s...");
+                tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+                backoff_secs = (backoff_secs * 2).min(10);
+            }
+        }
+    }
+}
+
+async fn run_stratum_miner_session(
+    endpoint: &str,
+    canonical_addr: &str,
+    worker_id: &str,
+    thread_count: usize,
+    backoff_secs: &mut u64,
+) -> Result<()> {
+    let stream = TcpStream::connect(endpoint).await.map_err(|e| {
         PqChainError::Network(format!("failed to connect to Stratum pool {endpoint}: {e}"))
     })?;
     let (read_half, mut write_half) = stream.into_split();
@@ -668,22 +786,25 @@ pub async fn run_stratum_miner_client(
     .await?;
     write_json_line(
         &mut write_half,
-        &json!({"id": 2, "method": "mining.authorize", "params": [worker_id.clone(), "x"]}),
+        &json!({"id": 2, "method": "mining.authorize", "params": [worker_id, "x"]}),
     )
     .await?;
 
-    let (share_tx, mut share_rx) = tokio::sync::mpsc::channel::<(String, u64, f64)>(32);
+    let (share_tx, mut share_rx) = tokio::sync::mpsc::channel::<(String, u64, u64, f64, bool)>(32);
     let mut active_cancel: Option<Arc<AtomicBool>> = None;
     let mut submit_seq = 10u64;
     let mut line = String::new();
 
-    loop {
+    let session_res: Result<()> = loop {
         line.clear();
         tokio::select! {
             read_res = reader.read_line(&mut line) => {
-                let n = read_res?;
+                let n = match read_res {
+                    Ok(n) => n,
+                    Err(e) => break Err(PqChainError::Io(e)),
+                };
                 if n == 0 {
-                    return Err(PqChainError::Network("Stratum pool closed connection".to_string()));
+                    break Err(PqChainError::Network("Stratum pool closed connection".to_string()));
                 }
                 let Ok(msg) = serde_json::from_str::<Value>(line.trim()) else {
                     continue;
@@ -695,11 +816,16 @@ pub async fn run_stratum_miner_client(
                     let job_id = params[0].as_str().unwrap_or("").to_string();
                     let height = params[1].as_u64().unwrap_or(0);
                     let prefix_hex = params[3].as_str().unwrap_or("");
+                    let net_compact_hex = params[4].as_str().unwrap_or("");
                     let share_compact_hex = params[5].as_str().unwrap_or("");
                     let Ok(prefix_vec) = hex::decode(prefix_hex) else { continue };
                     let Ok(prefix): std::result::Result<[u8; HEADER_PREFIX_LEN], _> = prefix_vec.try_into() else { continue };
+                    let Ok(net_compact) = u32::from_str_radix(net_compact_hex, 16) else { continue };
+                    let Some(net_target) = U256::from_compact(net_compact) else { continue };
                     let Ok(share_compact) = u32::from_str_radix(share_compact_hex, 16) else { continue };
                     let Some(share_target) = U256::from_compact(share_compact) else { continue };
+
+                    *backoff_secs = 2;
 
                     if let Some(prev) = active_cancel.take() {
                         prev.store(true, Ordering::Relaxed);
@@ -710,10 +836,12 @@ pub async fn run_stratum_miner_client(
                     let jid = job_id.clone();
 
                     println!(
-                        "New Stratum job #{jid} (height #{height}, share_diff={}b)",
-                        difficulty_bits_from_compact(share_compact)
+                        "New Stratum job #{jid} (height #{height}, share_diff={}b, net_diff={}b)",
+                        difficulty_bits_from_compact(share_compact),
+                        difficulty_bits_from_compact(net_compact)
                     );
                     tokio::task::spawn_blocking(move || {
+                        let prefix_hasher = build_prefix_hasher(&prefix);
                         let mut start_nonce = 0u64;
                         while !cancel.load(Ordering::Relaxed) {
                             let Some(stats) = mine_header_prefix_parallel(
@@ -726,9 +854,11 @@ pub async fn run_stratum_miner_client(
                             ) else {
                                 break;
                             };
+                            let h = pow_hash_from_prefix(&prefix_hasher, stats.nonce);
+                            let meets_net = U256::from_be_bytes(*h.as_bytes()) <= net_target;
                             start_nonce = stats.nonce.wrapping_add(1);
                             if tx_out
-                                .blocking_send((jid.clone(), stats.nonce, stats.hashrate_hps))
+                                .blocking_send((jid.clone(), height, stats.nonce, stats.hashrate_hps, meets_net))
                                 .is_err()
                             {
                                 break;
@@ -737,7 +867,7 @@ pub async fn run_stratum_miner_client(
                     });
                 } else if let Some(id) = msg.get("id").and_then(Value::as_u64) {
                     if id == 2 && msg.get("result") == Some(&Value::Bool(false)) {
-                        return Err(PqChainError::Network(format!(
+                        break Err(PqChainError::InvalidTransaction(format!(
                             "Stratum authorization rejected: {}",
                             msg.get("error").cloned().unwrap_or(Value::Null)
                         )));
@@ -754,22 +884,37 @@ pub async fn run_stratum_miner_client(
                     }
                 }
             }
-            Some((job_id, nonce, hashrate_hps)) = share_rx.recv() => {
+            Some((job_id, height, nonce, hashrate_hps, meets_net)) = share_rx.recv() => {
                 submit_seq = submit_seq.saturating_add(1);
-                println!(
-                    "Submitting share job=#{job_id} nonce=0x{nonce:016x} ({:.2} MH/s)",
-                    hashrate_hps / 1_000_000.0
-                );
-                write_json_line(
+                if meets_net {
+                    println!(
+                        "*** BLOCK FOUND at height #{height}! Submitting job=#{job_id} nonce=0x{nonce:016x} ({:.2} MH/s) -> direct payout to {canonical_addr} ***",
+                        hashrate_hps / 1_000_000.0
+                    );
+                } else {
+                    println!(
+                        "Submitting share job=#{job_id} nonce=0x{nonce:016x} ({:.2} MH/s)",
+                        hashrate_hps / 1_000_000.0
+                    );
+                }
+                if let Err(e) = write_json_line(
                     &mut write_half,
                     &json!({
                         "id": submit_seq,
                         "method": "mining.submit",
-                        "params": [worker_id.clone(), job_id, format!("{nonce:016x}")]
+                        "params": [worker_id, job_id, format!("{nonce:016x}")]
                     }),
                 )
-                .await?;
+                .await
+                {
+                    break Err(e);
+                }
             }
         }
+    };
+
+    if let Some(prev) = active_cancel.take() {
+        prev.store(true, Ordering::Relaxed);
     }
+    session_res
 }

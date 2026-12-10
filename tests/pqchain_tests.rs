@@ -4246,7 +4246,8 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
     let mut reader = BufReader::new(read_half);
     let mut line = String::new();
 
-    // 1. Subscribe -> receive subscription result + set_difficulty + mining.notify job.
+    // 1. Subscribe -> receive subscription result + initial set_difficulty (job arrives after authorize
+    //    so every template pays coinbase directly to the worker's own pq1... address).
     write_half
         .write_all(b"{\"id\":1,\"method\":\"mining.subscribe\",\"params\":[\"test-miner/1.0\"]}\n")
         .await
@@ -4262,19 +4263,6 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
     let diff_msg: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
     assert_eq!(diff_msg["method"], "mining.set_difficulty");
 
-    line.clear();
-    reader.read_line(&mut line).await.unwrap();
-    let notify_msg: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
-    assert_eq!(notify_msg["method"], "mining.notify");
-    let params = notify_msg["params"].as_array().unwrap();
-    let job_id = params[0].as_str().unwrap().to_string();
-    let prefix_bytes: [u8; HEADER_PREFIX_LEN] = hex::decode(params[3].as_str().unwrap())
-        .unwrap()
-        .try_into()
-        .unwrap();
-    let net_compact = u32::from_str_radix(params[4].as_str().unwrap(), 16).unwrap();
-    let net_target = U256::from_compact(net_compact).unwrap();
-
     // 2. Invalid pq1 address must be rejected on mining.authorize.
     write_half
         .write_all(
@@ -4287,7 +4275,8 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
     let bad_auth: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
     assert_eq!(bad_auth["result"], serde_json::json!(false));
 
-    // 3. Valid SLH-DSA pq1 worker authorizes cleanly.
+    // 3. Valid SLH-DSA pq1 worker authorizes cleanly and immediately receives a personalized
+    //    direct-payout mining.set_difficulty + mining.notify job.
     let worker_name = format!("{}.rig1", worker_kp.address());
     let auth_req = serde_json::json!({
         "id": 3,
@@ -4302,6 +4291,24 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
     reader.read_line(&mut line).await.unwrap();
     let ok_auth: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
     assert_eq!(ok_auth["result"], serde_json::json!(true));
+
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let worker_diff_msg: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(worker_diff_msg["method"], "mining.set_difficulty");
+
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let notify_msg: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(notify_msg["method"], "mining.notify");
+    let params = notify_msg["params"].as_array().unwrap();
+    let job_id = params[0].as_str().unwrap().to_string();
+    let prefix_bytes: [u8; HEADER_PREFIX_LEN] = hex::decode(params[3].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let net_compact = u32::from_str_radix(params[4].as_str().unwrap(), 16).unwrap();
+    let net_target = U256::from_compact(net_compact).unwrap();
 
     // 4. Mine a valid block-meeting nonce across 2 threads and submit via mining.submit.
     let mined = mine_header_prefix_parallel(&prefix_bytes, net_target, 2, 0, None, None).unwrap();
@@ -4332,7 +4339,7 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
         .await
         .unwrap();
     let mut dup_resp = serde_json::Value::Null;
-    for _ in 0..4 {
+    for _ in 0..6 {
         line.clear();
         reader.read_line(&mut line).await.unwrap();
         let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
@@ -4343,8 +4350,23 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
     }
     assert_eq!(dup_resp["result"], serde_json::json!(false));
 
-    // 6. Verify block confirmed on-chain and /api/stratum/stats reflects accepted share + block found.
-    assert_eq!(state.chain.read().await.height(), 1);
+    // 6. Verify block confirmed on-chain AND its coinbase paid directly to the worker's SLH-DSA
+    //    address (NOT to pool_kp's address!), and /api/stratum/stats reports solo_direct.
+    {
+        let chain = state.chain.read().await;
+        assert_eq!(chain.height(), 1);
+        let worker_bal = chain.balance_for_owner(worker_kp.scheme, &worker_kp.pubkey_hash());
+        let pool_bal = chain.balance_for_owner(pool_kp.scheme, &pool_kp.pubkey_hash());
+        assert_eq!(
+            worker_bal,
+            50 * COIN,
+            "Solo Stratum must credit 100% of miner block reward directly to worker's pq1 address"
+        );
+        assert_eq!(
+            pool_bal, 0,
+            "Pool operator address must NOT take custody of Solo Stratum block rewards"
+        );
+    }
     let stats_json: serde_json::Value = reqwest::get(format!("{base}/api/stratum/stats"))
         .await
         .unwrap()
@@ -4352,6 +4374,7 @@ async fn stratum_v1_pool_subscribe_authorize_share_and_block_found_e2e() {
         .await
         .unwrap();
     assert_eq!(stats_json["enabled"], serde_json::json!(true));
+    assert_eq!(stats_json["payout_mode"], serde_json::json!("solo_direct"));
     assert_eq!(stats_json["total_accepted_shares"].as_u64(), Some(1));
     assert_eq!(stats_json["total_rejected_shares"].as_u64(), Some(1));
     assert_eq!(stats_json["blocks_found"].as_u64(), Some(1));
