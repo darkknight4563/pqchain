@@ -52,9 +52,20 @@ function stat(label, value, sub) {
   </div>`;
 }
 
-function liveCardHtml(s) {
+function liveCardHtml(s, stratum) {
   const chain = s.chain || {};
   const protocol = esc(chain.protocol_version ?? "4");
+  const diffSub = chain.next_difficulty_bits != null ? `blocks · diff ${num(chain.next_difficulty_bits)}b` : "blocks";
+  const workers = Array.isArray(stratum?.workers) ? stratum.workers : [];
+  const uniqueAddrs = new Set(workers.map((w) => w?.address).filter(Boolean)).size;
+  const fourthBox =
+    uniqueAddrs > 0
+      ? stat(
+          "TESTNET MINERS",
+          `${num(uniqueAddrs)} rigs`,
+          `${num(stratum.blocks_found)} solo blks · ${num(s.peer_count)} P2P`
+        )
+      : stat("PEERS", num(s.peer_count), "ML-KEM-768 mesh");
   return `<div style="display:flex;flex-direction:column;width:1200px;height:630px;padding:64px 72px;background:#000000;background-image:radial-gradient(circle at 92% 8%, rgba(56,189,248,0.28), rgba(37,99,235,0.08) 38%, rgba(0,0,0,0) 62%);color:#ffffff;font-family:Inter;">
     <div style="display:flex;align-items:center;">
       <img src="${LOGO}" width="64" height="64" />
@@ -67,10 +78,10 @@ function liveCardHtml(s) {
     </div>
     <div style="display:flex;margin-top:20px;font-size:24px;color:#a5b4c3;">Post-quantum UTXO Layer-1 · pure safe Rust · unaudited</div>
     <div style="display:flex;margin-top:auto;margin-right:-18px;">
-      ${stat("CHAIN HEIGHT", `#${num(chain.height)}`, "blocks")}
+      ${stat("CHAIN HEIGHT", `#${num(chain.height)}`, diffSub)}
       ${stat("TRANSACTIONS", num(chain.total_transactions), `${num(chain.utxo_count)} UTXOs`)}
       ${stat("MINED SUPPLY", esc(String(s.total_supply_formatted ?? "—").replace(/\s*PQC$/i, "")), "PQC of 21M max")}
-      ${stat("PEERS", num(s.peer_count), "ML-KEM-768 mesh")}
+      ${fourthBox}
     </div>
   </div>`;
 }
@@ -78,19 +89,26 @@ function liveCardHtml(s) {
 export async function ogImage(request, env, url, seedRpc) {
   if (!seedRpc) return staticCard(env, url.origin);
   try {
-    const statusResp = await fetch(`${seedRpc}/api/status`, {
-      signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
-      headers: { Accept: "application/json" },
-    });
+    const [statusResp, stratumResp] = await Promise.all([
+      fetch(`${seedRpc}/api/status`, {
+        signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+        headers: { Accept: "application/json" },
+      }),
+      fetch(`${seedRpc}/api/stratum/stats`, {
+        signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+        headers: { Accept: "application/json" },
+      }).catch(() => null),
+    ]);
     if (!statusResp.ok) throw new Error(`status HTTP ${statusResp.status}`);
     const status = await statusResp.json();
     if (!status || typeof status !== "object" || !status.chain) throw new Error("unexpected status shape");
+    const stratum = stratumResp && stratumResp.ok ? await stratumResp.json().catch(() => null) : null;
 
     const [w600, w800] = await Promise.all([
       loadFont(env, url.origin, "/fonts/inter-latin-600-normal.woff"),
       loadFont(env, url.origin, "/fonts/inter-latin-800-normal.woff"),
     ]);
-    const image = new ImageResponse(liveCardHtml(status), {
+    const image = new ImageResponse(liveCardHtml(status, stratum), {
       width: 1200,
       height: 630,
       fonts: [
@@ -113,8 +131,11 @@ export async function ogImage(request, env, url, seedRpc) {
 }
 
 // Point og:url / og:image / twitter:image at whichever origin served the page
-// (workers.dev today, a custom domain later) so the card always resolves.
-export function rewritePreviewMeta(response, origin) {
+// (workers.dev today, a custom domain later) with a 10-minute cache-busting bucket
+// so X / Open Graph crawlers fetch fresh stats instead of pinning a week-old snapshot.
+export function rewritePreviewMeta(response, origin, nowMs = Date.now()) {
+  const bucket = Math.floor(nowMs / 600_000);
+  const ogUrl = `${origin}/og.png?v=${bucket}`;
   const setContent = (value) => ({
     element(el) {
       el.setAttribute("content", value);
@@ -122,7 +143,7 @@ export function rewritePreviewMeta(response, origin) {
   });
   return new HTMLRewriter()
     .on('meta[property="og:url"]', setContent(`${origin}/`))
-    .on('meta[property="og:image"]', setContent(`${origin}/og.png`))
-    .on('meta[name="twitter:image"]', setContent(`${origin}/og.png`))
+    .on('meta[property="og:image"]', setContent(ogUrl))
+    .on('meta[name="twitter:image"]', setContent(ogUrl))
     .transform(response);
 }
