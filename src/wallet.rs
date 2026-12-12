@@ -1,4 +1,7 @@
-use crate::crypto::{PqKeypair, SignatureScheme, decode_address, encode_address};
+use crate::crypto::{
+    PqKeypair, SignatureScheme, decode_address, derive_keypair_from_bip39, encode_address,
+    generate_bip39_mnemonic_24,
+};
 use crate::error::{PqChainError, Result};
 use crate::script::PqScript;
 use crate::types::{Hash256, PROTOCOL_VERSION, Transaction, TxInput, TxOutput, Utxo};
@@ -216,12 +219,10 @@ pub fn create_wallet(base_dir: &Path, name: &str, scheme: SignatureScheme) -> Re
     create_wallet_with_password(base_dir, name, scheme, env_pass.as_deref())
 }
 
-/// Create a new post-quantum wallet encrypted at rest with Argon2id + ChaCha20-Poly1305.
-/// When `password` is `Some`, no local seal key is used and decryption strictly requires that password.
-pub fn create_wallet_with_password(
+fn save_encrypted_wallet_keypair(
     base_dir: &Path,
     name: &str,
-    scheme: SignatureScheme,
+    kp: &PqKeypair,
     password: Option<&str>,
 ) -> Result<WalletFile> {
     let clean_name = sanitize_wallet_name(name)?;
@@ -235,7 +236,7 @@ pub fn create_wallet_with_password(
         )));
     }
 
-    let kp = PqKeypair::generate_with_scheme(scheme)?;
+    let scheme = kp.scheme;
     let pkh = kp.pubkey_hash();
     let address = encode_address(scheme, &pkh);
 
@@ -280,6 +281,51 @@ pub fn create_wallet_with_password(
     let json = serde_json::to_string_pretty(&wf)?;
     fs::write(&tmp, json)?;
     fs::rename(&tmp, &path)?;
+    Ok(wf)
+}
+
+/// Create a new post-quantum wallet backed by a standard 24-word BIP-39 recovery phrase
+/// (`m/pq-bip39/{scheme}/0`), returning both the encrypted `WalletFile` and the 24-word mnemonic.
+///
+/// The same 24-word phrase restores the exact same `pq1...` address in `pqchain wallet restore`
+/// and in the `https://pqchain.net/wallet` WASM browser wallet. The mnemonic is NEVER written to disk.
+pub fn create_wallet_with_mnemonic(
+    base_dir: &Path,
+    name: &str,
+    scheme: SignatureScheme,
+    password: Option<&str>,
+) -> Result<(WalletFile, String)> {
+    let mnemonic = generate_bip39_mnemonic_24()?;
+    let kp = derive_keypair_from_bip39(&mnemonic, scheme, 0, "")?;
+    let wf = save_encrypted_wallet_keypair(base_dir, name, &kp, password)?;
+    Ok((wf, mnemonic))
+}
+
+/// Deterministically restore a post-quantum wallet from a 24-word BIP-39 recovery phrase
+/// (`m/pq-bip39/{scheme}/{account_index}`) and save it encrypted at rest.
+pub fn restore_wallet_from_mnemonic(
+    base_dir: &Path,
+    name: &str,
+    mnemonic: &str,
+    scheme: SignatureScheme,
+    account_index: u32,
+    passphrase: &str,
+    password: Option<&str>,
+) -> Result<WalletFile> {
+    let kp = derive_keypair_from_bip39(mnemonic, scheme, account_index, passphrase)?;
+    save_encrypted_wallet_keypair(base_dir, name, &kp, password)
+}
+
+/// Create a new post-quantum wallet encrypted at rest with Argon2id + ChaCha20-Poly1305.
+/// When `password` is `Some`, no local seal key is used and decryption strictly requires that password.
+pub fn create_wallet_with_password(
+    base_dir: &Path,
+    name: &str,
+    scheme: SignatureScheme,
+    password: Option<&str>,
+) -> Result<WalletFile> {
+    let (wf, mut mnemonic) = create_wallet_with_mnemonic(base_dir, name, scheme, password)?;
+    mnemonic.zeroize();
     Ok(wf)
 }
 

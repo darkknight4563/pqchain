@@ -1,13 +1,19 @@
 use crate::error::{PqChainError, Result};
 use crate::types::Hash256;
 use bech32::{Bech32m, Hrp};
+use bip39::{Language, Mnemonic};
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce, aead::Aead};
 use fips203::ml_kem_768;
 use fips203::traits::{Decaps, Encaps, KeyGen as KemKeyGen, SerDes as KemSerDes};
 use fips204::ml_dsa_65;
-use fips204::traits::{SerDes as DsaSerDes, Signer as DsaSigner, Verifier as DsaVerifier};
-use fips205::traits::{SerDes as SlhSerDes, Signer as SlhSigner, Verifier as SlhVerifier};
+use fips204::traits::{
+    KeyGen as DsaKeyGen, SerDes as DsaSerDes, Signer as DsaSigner, Verifier as DsaVerifier,
+};
+use fips205::traits::{
+    KeyGen as SlhKeyGen, SerDes as SlhSerDes, Signer as SlhSigner, Verifier as SlhVerifier,
+};
 use fips205::{slh_dsa_shake_128f, slh_dsa_shake_128s};
+use rand_core::{CryptoRng, Error as RngError, OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256};
 use std::fmt;
@@ -174,6 +180,171 @@ impl SignatureScheme {
 impl fmt::Display for SignatureScheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.display_name())
+    }
+}
+
+/// Deterministic SHA3-256 counter-mode DRBG for Hierarchical Post-Quantum (HD-PQ) key derivation.
+/// Identical to `wasm-wallet` so CLI and browser wallets restore byte-for-byte identical keys and
+/// `pq1...` addresses from the same 24-word BIP-39 recovery phrase.
+struct Sha3CounterRng {
+    seed: [u8; 32],
+    counter: u64,
+    buf: [u8; 32],
+    pos: usize,
+}
+
+impl Sha3CounterRng {
+    fn new(seed: [u8; 32]) -> Self {
+        Self {
+            seed,
+            counter: 0,
+            buf: [0u8; 32],
+            pos: 32,
+        }
+    }
+
+    fn refill(&mut self) {
+        let mut h = Sha3_256::new();
+        h.update(b"PQCHAIN_HD_DRBG_V1");
+        h.update(self.seed);
+        h.update(self.counter.to_le_bytes());
+        self.buf = h.finalize().into();
+        self.counter = self.counter.wrapping_add(1);
+        self.pos = 0;
+    }
+}
+
+impl RngCore for Sha3CounterRng {
+    fn next_u32(&mut self) -> u32 {
+        let mut b = [0u8; 4];
+        self.fill_bytes(&mut b);
+        u32::from_le_bytes(b)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut b = [0u8; 8];
+        self.fill_bytes(&mut b);
+        u64::from_le_bytes(b)
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        let mut written = 0;
+        while written < dest.len() {
+            if self.pos >= 32 {
+                self.refill();
+            }
+            let take = (32 - self.pos).min(dest.len() - written);
+            dest[written..written + take].copy_from_slice(&self.buf[self.pos..self.pos + take]);
+            self.pos += take;
+            written += take;
+        }
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> std::result::Result<(), RngError> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
+impl Drop for Sha3CounterRng {
+    fn drop(&mut self) {
+        self.seed.zeroize();
+        self.buf.zeroize();
+    }
+}
+
+impl CryptoRng for Sha3CounterRng {}
+
+/// Generate a standard 24-word BIP-39 English recovery phrase (256-bit OS entropy + SHA-256 checksum).
+pub fn generate_bip39_mnemonic_24() -> Result<String> {
+    let mut entropy = [0u8; 32];
+    OsRng.fill_bytes(&mut entropy);
+    let mnemonic = Mnemonic::from_entropy_in(Language::English, &entropy)
+        .map_err(|e| PqChainError::Crypto(format!("BIP-39 mnemonic generation failed: {e}")));
+    entropy.zeroize();
+    Ok(mnemonic?.to_string())
+}
+
+/// Deterministically derive a post-quantum keypair (`ML-DSA-65`, `SLH-DSA-128f`, or `SLH-DSA-128s`)
+/// from a strictly validated BIP-39 English recovery phrase (`m/pq-bip39/{scheme}/{account_index}`).
+///
+/// Produces byte-for-byte identical keys and `pq1...` addresses as `wasm-wallet` (`pq_derive_from_seed`).
+pub fn derive_keypair_from_bip39(
+    mnemonic_phrase: &str,
+    scheme: SignatureScheme,
+    account_index: u32,
+    passphrase: &str,
+) -> Result<PqKeypair> {
+    let mut normalized_phrase = mnemonic_phrase
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mnemonic =
+        Mnemonic::parse_in_normalized(Language::English, &normalized_phrase).map_err(|e| {
+            PqChainError::Wallet(format!(
+                "invalid BIP-39 recovery phrase (check spelling/word count/checksum): {e}"
+            ))
+        });
+    normalized_phrase.zeroize();
+    let mnemonic = mnemonic?;
+
+    let mut bip39_seed = mnemonic.to_seed_normalized(passphrase);
+    let mut master: [u8; 32] = {
+        let mut h = Sha3_256::new();
+        h.update(b"PQCHAIN_HD_MASTER_V2");
+        h.update(bip39_seed);
+        h.finalize().into()
+    };
+    bip39_seed.zeroize();
+
+    let mut subseed: [u8; 32] = {
+        let mut h = Sha3_256::new();
+        h.update(b"PQCHAIN_HD_ACCOUNT_V2");
+        h.update(master);
+        h.update([scheme.version_byte()]);
+        h.update(account_index.to_le_bytes());
+        h.finalize().into()
+    };
+    master.zeroize();
+
+    let mut rng = Sha3CounterRng::new(subseed);
+    subseed.zeroize();
+
+    match scheme {
+        SignatureScheme::MlDsa65 => {
+            let (pk, sk) = ml_dsa_65::KG::try_keygen_with_rng(&mut rng)
+                .map_err(|e| PqChainError::Crypto(format!("ML-DSA-65 HD keygen failed: {e}")))?;
+            Ok(PqKeypair {
+                scheme,
+                public_key: pk.into_bytes().to_vec(),
+                secret_key: sk.into_bytes().to_vec(),
+            })
+        }
+        SignatureScheme::SlhDsaShake128f => {
+            let (pk, sk) = slh_dsa_shake_128f::KG::try_keygen_with_rng(&mut rng).map_err(|e| {
+                PqChainError::Crypto(format!("SLH-DSA-SHAKE-128f HD keygen failed: {e}"))
+            })?;
+            Ok(PqKeypair {
+                scheme,
+                public_key: pk.into_bytes().to_vec(),
+                secret_key: sk.into_bytes().to_vec(),
+            })
+        }
+        SignatureScheme::SlhDsaShake128s => {
+            let (pk, sk) = slh_dsa_shake_128s::KG::try_keygen_with_rng(&mut rng).map_err(|e| {
+                PqChainError::Crypto(format!("SLH-DSA-SHAKE-128s HD keygen failed: {e}"))
+            })?;
+            Ok(PqKeypair {
+                scheme,
+                public_key: pk.into_bytes().to_vec(),
+                secret_key: sk.into_bytes().to_vec(),
+            })
+        }
+        SignatureScheme::PqScript => Err(PqChainError::Crypto(
+            "cannot derive a keypair for PqScript; use PqScript::multisig/timelock/htlc"
+                .to_string(),
+        )),
     }
 }
 

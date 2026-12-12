@@ -14,7 +14,8 @@ use pqchain::types::{
     format_pqc,
 };
 use pqchain::wallet::{
-    build_and_sign_transaction, create_wallet_with_password, list_wallets, load_wallet,
+    build_and_sign_transaction, create_wallet_with_mnemonic, list_wallets, load_wallet,
+    restore_wallet_from_mnemonic,
 };
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
@@ -294,7 +295,7 @@ enum ContractAction {
 
 #[derive(Subcommand)]
 enum WalletAction {
-    /// Generate a new post-quantum keypair and versioned pq1... Bech32m address
+    /// Generate a new post-quantum keypair backed by a 24-word BIP-39 recovery phrase
     New {
         #[arg(long)]
         name: String,
@@ -304,6 +305,28 @@ enum WalletAction {
         #[arg(long, default_value = "./data/node1")]
         data_dir: PathBuf,
         /// Password to encrypt the wallet secret key with Argon2id + ChaCha20-Poly1305 (falls back to PQCHAIN_WALLET_PASSWORD)
+        #[arg(long)]
+        password: Option<String>,
+    },
+    /// Deterministically restore a post-quantum wallet from a 24-word BIP-39 recovery phrase
+    Restore {
+        #[arg(long)]
+        name: String,
+        /// 24-word BIP-39 English recovery phrase (same phrase works in pqchain.net/wallet)
+        #[arg(long)]
+        mnemonic: String,
+        /// Signature scheme: ml-dsa-65 (default), slh-dsa-128f, or slh-dsa-128s
+        #[arg(long, default_value = "ml-dsa-65")]
+        scheme: String,
+        /// HD-PQ derivation account index (default 0)
+        #[arg(long, default_value_t = 0)]
+        account_index: u32,
+        /// Optional BIP-39 passphrase (default empty)
+        #[arg(long, default_value = "")]
+        passphrase: String,
+        #[arg(long, default_value = "./data/node1")]
+        data_dir: PathBuf,
+        /// Password to encrypt the restored wallet file on disk (falls back to PQCHAIN_WALLET_PASSWORD)
         #[arg(long)]
         password: Option<String>,
     },
@@ -529,8 +552,8 @@ async fn run(cli: Cli) -> Result<()> {
                 let pass = password
                     .or_else(|| std::env::var("PQCHAIN_WALLET_PASSWORD").ok())
                     .filter(|s| !s.is_empty());
-                let wf =
-                    create_wallet_with_password(&data_dir, &name, parsed_scheme, pass.as_deref())?;
+                let (wf, mnemonic) =
+                    create_wallet_with_mnemonic(&data_dir, &name, parsed_scheme, pass.as_deref())?;
                 println!(
                     "Created encrypted post-quantum wallet '{}' (Argon2id + ChaCha20-Poly1305)",
                     wf.name
@@ -543,11 +566,65 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("  Family     : {}", wf.security_family);
                 println!("  Address    : {}", wf.address);
                 println!("  Pubkey Hash: {}", wf.pubkey_hash);
+                println!("  HD Path    : m/pq-bip39/{}/0", wf.scheme.version_byte());
                 println!(
                     "  Footprint  : pk={} B, sk={} B, sig={} B",
                     wf.scheme.pk_len(),
                     wf.scheme.sk_len(),
                     wf.scheme.sig_len()
+                );
+                println!();
+                println!(
+                    "========================================================================="
+                );
+                println!("  24-WORD BIP-39 RECOVERY PHRASE (WRITE THIS DOWN OFFLINE — SHOWN ONCE)");
+                println!(
+                    "========================================================================="
+                );
+                println!("  {mnemonic}");
+                println!(
+                    "========================================================================="
+                );
+                println!(
+                    "  Restore this EXACT same address anytime via `pqchain wallet restore` or https://pqchain.net/wallet"
+                );
+            }
+            WalletAction::Restore {
+                name,
+                mnemonic,
+                scheme,
+                account_index,
+                passphrase,
+                data_dir,
+                password,
+            } => {
+                let parsed_scheme = SignatureScheme::parse_str(&scheme)?;
+                let pass = password
+                    .or_else(|| std::env::var("PQCHAIN_WALLET_PASSWORD").ok())
+                    .filter(|s| !s.is_empty());
+                let wf = restore_wallet_from_mnemonic(
+                    &data_dir,
+                    &name,
+                    &mnemonic,
+                    parsed_scheme,
+                    account_index,
+                    &passphrase,
+                    pass.as_deref(),
+                )?;
+                println!(
+                    "Restored encrypted post-quantum wallet '{}' from 24-word BIP-39 phrase",
+                    wf.name
+                );
+                println!(
+                    "  Scheme     : {} (v0x{:02x})",
+                    wf.algorithm,
+                    wf.scheme.version_byte()
+                );
+                println!("  Address    : {}", wf.address);
+                println!(
+                    "  HD Path    : m/pq-bip39/{}/{}",
+                    wf.scheme.version_byte(),
+                    account_index
                 );
             }
             WalletAction::List { data_dir } => {

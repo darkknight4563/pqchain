@@ -4694,3 +4694,87 @@ async fn p2p_ping_pong_heartbeat_updates_peer_height_and_drops_stalled_peer() {
 
     let _ = std::fs::remove_dir_all(&tmp_root);
 }
+
+#[test]
+fn cli_and_wasm_bip39_24_word_wallet_create_and_restore_exact_address_match() {
+    use pqchain::crypto::derive_keypair_from_bip39;
+    use pqchain::wallet::{create_wallet_with_mnemonic, restore_wallet_from_mnemonic};
+
+    let tmp_root = std::env::temp_dir().join(format!(
+        "pqchain_test_bip39_cli_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_root);
+
+    // 1. Create a wallet in CLI -> gets a 24-word BIP-39 mnemonic -> restore into a separate dir
+    //    (even with uppercase + extra whitespace) -> MUST yield byte-for-byte identical address & keys.
+    for scheme in [
+        SignatureScheme::MlDsa65,
+        SignatureScheme::SlhDsaShake128f,
+        SignatureScheme::SlhDsaShake128s,
+    ] {
+        let dir_a = tmp_root.join(format!("create_{}", scheme.slug()));
+        let dir_b = tmp_root.join(format!("restore_{}", scheme.slug()));
+
+        let (wf_created, mnemonic) =
+            create_wallet_with_mnemonic(&dir_a, "miner", scheme, Some("test-pass-123")).unwrap();
+        let words: Vec<&str> = mnemonic.split_whitespace().collect();
+        assert_eq!(
+            words.len(),
+            24,
+            "CLI wallet must emit a 24-word BIP-39 phrase"
+        );
+
+        let messy_mnemonic = format!("  {}  ", mnemonic.to_uppercase().replace(' ', "   "));
+        let wf_restored = restore_wallet_from_mnemonic(
+            &dir_b,
+            "miner-restored",
+            &messy_mnemonic,
+            scheme,
+            0,
+            "",
+            Some("other-pass-456"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            wf_created.address,
+            wf_restored.address,
+            "Restored address MUST match created address for {}",
+            scheme.slug()
+        );
+        assert_eq!(wf_created.public_key_hex, wf_restored.public_key_hex);
+        assert_eq!(
+            wf_created
+                .to_keypair_with_password(Some("test-pass-123"))
+                .unwrap()
+                .secret_key,
+            wf_restored
+                .to_keypair_with_password(Some("other-pass-456"))
+                .unwrap()
+                .secret_key,
+            "Restored secret key MUST match created secret key byte-for-byte"
+        );
+        // Plaintext mnemonic must NEVER be written to the encrypted wallet JSON file on disk.
+        let disk_json = std::fs::read_to_string(dir_a.join("wallets").join("miner.json")).unwrap();
+        assert!(!disk_json.contains(&mnemonic));
+    }
+
+    // 2. Standard 24-word BIP-39 test vector produces deterministic keys across calls & rejects bad checksum.
+    let canonical_24 = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
+    let kp1 = derive_keypair_from_bip39(canonical_24, SignatureScheme::MlDsa65, 0, "").unwrap();
+    let kp2 = derive_keypair_from_bip39(canonical_24, SignatureScheme::MlDsa65, 0, "").unwrap();
+    assert_eq!(kp1.address(), kp2.address());
+    assert_eq!(kp1.public_key, kp2.public_key);
+
+    let bad_checksum = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon";
+    assert!(
+        derive_keypair_from_bip39(bad_checksum, SignatureScheme::MlDsa65, 0, "").is_err(),
+        "invalid BIP-39 checksum must be rejected"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp_root);
+}

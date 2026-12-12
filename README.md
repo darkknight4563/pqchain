@@ -8,13 +8,13 @@
 
 Works identically on **Windows, macOS, and Linux** using the prebuilt `ghcr.io/darkknight4563/pqchain:latest` image. Public seeds: `seed1.pqchain.net:19001` (Helsinki) and `seed2.pqchain.net:19001` (Ashburn, VA). Protocol v4 genesis hash: `000ce409c9f9ced67902560182d72cafa779e07c1b51c056d04e525d81dd5888`.
 
-### 1. Create a persistent post-quantum wallet & copy your `pq1...` address
+### 1. Create a persistent post-quantum wallet (with 24-word BIP-39 recovery phrase)
 ```bash
-docker run --rm -v pqchain-miner-data:/data \
+docker run --rm --pull=always -v pqchain-miner-data:/data \
   ghcr.io/darkknight4563/pqchain:latest \
   wallet new --name miner --scheme ml-dsa-65 --data-dir /data
 ```
-*(Your encrypted wallet is stored in the `pqchain-miner-data` Docker volume. Copy the printed `pq1...` address.)*
+*(Prints your `pq1...` address AND your 24-word BIP-39 recovery phrase. The exact same 24 words restore the identical `pq1...` address via `pqchain wallet restore` or in the browser wallet at https://pqchain.net/wallet.)*
 
 ### 2. Sync & mine blocks against `seed1` and `seed2`
 ```bash
