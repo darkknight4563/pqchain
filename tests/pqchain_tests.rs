@@ -4694,3 +4694,158 @@ async fn p2p_ping_pong_heartbeat_updates_peer_height_and_drops_stalled_peer() {
 
     let _ = std::fs::remove_dir_all(&tmp_root);
 }
+
+fn wallet_tmp(tag: &str) -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!(
+        "pqchain_test_{tag}_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&p);
+    p
+}
+
+const TEST_PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
+
+#[test]
+fn cli_phrase_derivation_matches_browser_wallet_vectors() {
+    use pqchain::crypto::{PqKeypair, encode_address};
+    // Expected addresses come from the deployed site/pqchain_wallet.wasm (pq_derive_from_seed).
+    let cases = [
+        (
+            SignatureScheme::MlDsa65,
+            0,
+            "pq1qyxjxd85pynm9ke8ll00wf3kevv307rup5v75lxce7rh6vqkk2xlsz26nwx",
+        ),
+        (
+            SignatureScheme::MlDsa65,
+            1,
+            "pq1qx7f7xhmn2x94uraly2dgqqmryy0zmay5kvsa7efdzujemq36u7hkzsjycs",
+        ),
+        (
+            SignatureScheme::SlhDsaShake128f,
+            0,
+            "pq1qgm2h42peg9ds7qfgazshk9mlz86et3ngks3c5d4xxzn240vc4mpsnyxnxm",
+        ),
+        (
+            SignatureScheme::SlhDsaShake128s,
+            0,
+            "pq1qdq9f3xzymsgwqef2fx30yzfk4nyfrzpt5s589r8rasxdyyujh9djqzq06p",
+        ),
+    ];
+    for (scheme, acct, expected) in cases {
+        let kp = PqKeypair::derive_from_mnemonic(scheme, TEST_PHRASE, "", acct).unwrap();
+        assert_eq!(encode_address(scheme, &kp.pubkey_hash()), expected);
+    }
+    // Extra whitespace / capitals are tolerated, a wrong checksum word is rejected.
+    let messy = format!("  {}  ", TEST_PHRASE.to_uppercase().replace(' ', "   "));
+    let kp = PqKeypair::derive_from_mnemonic(SignatureScheme::MlDsa65, &messy, "", 0).unwrap();
+    assert_eq!(
+        encode_address(SignatureScheme::MlDsa65, &kp.pubkey_hash()),
+        cases[0].2
+    );
+    assert!(
+        PqKeypair::derive_from_mnemonic(
+            SignatureScheme::MlDsa65,
+            &TEST_PHRASE.replace("art", "zoo"),
+            "",
+            0
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn cli_wallet_new_then_restore_gives_same_address_and_signs() {
+    use pqchain::wallet::{create_hd_wallet, load_wallet, restore_wallet_from_phrase};
+    let a = wallet_tmp("hd_a");
+    let b = wallet_tmp("hd_b");
+    let (wf, phrase) = create_hd_wallet(&a, "miner", SignatureScheme::MlDsa65, None).unwrap();
+    assert_eq!(phrase.split(' ').count(), 24);
+    let raw = std::fs::read_to_string(a.join("wallets/miner.json")).unwrap();
+    assert!(
+        !raw.contains(&phrase),
+        "phrase must never be written to disk"
+    );
+
+    // Restore on a "different machine" (empty data dir, no seal key), with a password this time.
+    let restored = restore_wallet_from_phrase(
+        &b,
+        "miner",
+        SignatureScheme::MlDsa65,
+        &phrase,
+        "",
+        0,
+        Some("pw"),
+    )
+    .unwrap();
+    assert_eq!(restored.address, wf.address);
+    let kp1 = load_wallet(&a, "miner")
+        .unwrap()
+        .to_keypair_with_password(None)
+        .unwrap();
+    let kp2 = load_wallet(&b, "miner")
+        .unwrap()
+        .to_keypair_with_password(Some("pw"))
+        .unwrap();
+    assert_eq!(kp1.secret_key, kp2.secret_key);
+
+    // Existing wallets are never overwritten.
+    assert!(
+        restore_wallet_from_phrase(&a, "miner", SignatureScheme::MlDsa65, &phrase, "", 0, None)
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&a);
+    let _ = std::fs::remove_dir_all(&b);
+}
+
+#[test]
+fn legacy_random_key_wallet_export_import_keeps_address() {
+    use pqchain::wallet::{create_wallet_with_password, export_wallet, import_wallet, load_wallet};
+    let a = wallet_tmp("legacy_a");
+    let b = wallet_tmp("legacy_b");
+    // Pre-phrase wallet sealed with the local .wallet_seal.key (what older CLI versions created).
+    let old = create_wallet_with_password(&a, "miner", SignatureScheme::MlDsa65, None).unwrap();
+    assert!(old.derivation_path.is_none());
+    let backup = a.join("miner-backup.json");
+    export_wallet(&a, "miner", None, "backup-pw", &backup).unwrap();
+    assert!(
+        !std::fs::read_to_string(&backup)
+            .unwrap()
+            .contains("\"secret_key_hex\"")
+    );
+
+    assert!(import_wallet(&b, &backup, None, Some("wrong")).is_err());
+    let imported = import_wallet(&b, &backup, None, Some("backup-pw")).unwrap();
+    assert_eq!(imported.address, old.address);
+    let kp = load_wallet(&b, "miner")
+        .unwrap()
+        .to_keypair_with_password(Some("backup-pw"))
+        .unwrap();
+    assert_eq!(
+        kp.public_key,
+        load_wallet(&a, "miner")
+            .unwrap()
+            .public_key_bytes()
+            .unwrap()
+    );
+
+    // A copied wallet JSON without its seal key gives a clear error and does NOT create a new seal.
+    let c = wallet_tmp("legacy_c");
+    std::fs::create_dir_all(c.join("wallets")).unwrap();
+    std::fs::copy(a.join("wallets/miner.json"), c.join("wallets/miner.json")).unwrap();
+    let err = match load_wallet(&c, "miner")
+        .unwrap()
+        .to_keypair_with_password(None)
+    {
+        Ok(_) => panic!("decrypt without seal must fail"),
+        Err(e) => e,
+    };
+    assert!(err.to_string().contains(".wallet_seal.key"), "{err}");
+    assert!(!c.join("wallets/.wallet_seal.key").exists());
+    for d in [a, b, c] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

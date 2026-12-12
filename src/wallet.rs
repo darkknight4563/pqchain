@@ -1,4 +1,6 @@
-use crate::crypto::{PqKeypair, SignatureScheme, decode_address, encode_address};
+use crate::crypto::{
+    PqKeypair, SignatureScheme, decode_address, encode_address, generate_recovery_phrase,
+};
 use crate::error::{PqChainError, Result};
 use crate::script::PqScript;
 use crate::types::{Hash256, PROTOCOL_VERSION, Transaction, TxInput, TxOutput, Utxo};
@@ -22,6 +24,22 @@ fn derive_wallet_key_argon2id(password: &[u8], salt: &[u8; 16]) -> Result<[u8; 3
         .hash_password_into(password, salt, &mut key)
         .map_err(|e| PqChainError::Wallet(format!("Argon2id KDF failed: {e}")))?;
     Ok(key)
+}
+
+/// Load the existing local seal key. Never creates one: a freshly generated seal can never decrypt
+/// an existing wallet, and creating it silently would hide the real problem (a missing seal file).
+fn load_existing_local_seal(base_dir: &Path) -> Result<Vec<u8>> {
+    let seal_path = wallet_dir(base_dir).join(WALLET_SEAL_KEY_FILE);
+    if !seal_path.exists() {
+        return Err(PqChainError::Wallet(format!(
+            "this wallet was sealed with {} but that file is missing; copy it back from the \
+             original data directory (or restore from your recovery phrase)",
+            seal_path.display()
+        )));
+    }
+    let raw = fs::read_to_string(&seal_path)?;
+    hex::decode(raw.trim())
+        .map_err(|e| PqChainError::Wallet(format!("corrupt local wallet seal key: {e}")))
 }
 
 fn load_or_create_local_seal(base_dir: &Path) -> Result<Vec<u8>> {
@@ -69,6 +87,10 @@ pub struct WalletFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encrypted_secret_key_hex: Option<String>,
     pub created_at_utc: String,
+    /// HD derivation path (`m/pq-bip39/{scheme}/{account}`) when the key came from a recovery phrase.
+    /// `None` for older wallets with a random key: those can only be recovered from the wallet file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derivation_path: Option<String>,
     /// In-memory directory hint so `to_keypair()` can locate `.wallet_seal.key` for non-password dev wallets.
     #[serde(skip)]
     base_dir_hint: Option<PathBuf>,
@@ -145,7 +167,7 @@ impl WalletFile {
             let base = self.base_dir_hint.as_deref().ok_or_else(|| {
                 PqChainError::Wallet("missing wallet base_dir for local seal key".to_string())
             })?;
-            load_or_create_local_seal(base)?
+            load_existing_local_seal(base)?
         };
 
         let mut enc_key = derive_wallet_key_argon2id(&secret_material, &salt)?;
@@ -225,17 +247,166 @@ pub fn create_wallet_with_password(
     password: Option<&str>,
 ) -> Result<WalletFile> {
     let clean_name = sanitize_wallet_name(name)?;
+    let path = new_wallet_path(base_dir, &clean_name)?;
+    let kp = PqKeypair::generate_with_scheme(scheme)?;
+    write_wallet_file(base_dir, &clean_name, &path, &kp, password, None)
+}
+
+/// Create a new wallet whose key is derived from a fresh 24-word recovery phrase.
+/// Returns the wallet and the phrase; the phrase is NOT stored on disk, so the caller must show it once.
+pub fn create_hd_wallet(
+    base_dir: &Path,
+    name: &str,
+    scheme: SignatureScheme,
+    password: Option<&str>,
+) -> Result<(WalletFile, String)> {
+    let phrase = generate_recovery_phrase()?;
+    let wf = restore_wallet_from_phrase(base_dir, name, scheme, &phrase, "", 0, password)?;
+    Ok((wf, phrase))
+}
+
+/// Restore (or import) a wallet from a BIP-39 recovery phrase. The same phrase, scheme and account
+/// always produce the same `pq1...` address, in the CLI and in the browser wallet.
+pub fn restore_wallet_from_phrase(
+    base_dir: &Path,
+    name: &str,
+    scheme: SignatureScheme,
+    phrase: &str,
+    bip39_passphrase: &str,
+    account_index: u32,
+    password: Option<&str>,
+) -> Result<WalletFile> {
+    let clean_name = sanitize_wallet_name(name)?;
+    let path = new_wallet_path(base_dir, &clean_name)?;
+    let kp = PqKeypair::derive_from_mnemonic(scheme, phrase, bip39_passphrase, account_index)?;
+    let derivation = format!("m/pq-bip39/{}/{}", scheme.version_byte(), account_index);
+    write_wallet_file(
+        base_dir,
+        &clean_name,
+        &path,
+        &kp,
+        password,
+        Some(derivation),
+    )
+}
+
+/// Write a standalone, password-encrypted copy of an existing wallet (works for older random-key
+/// wallets too). The copy does not depend on `.wallet_seal.key`, so it can be moved to any machine.
+pub fn export_wallet(
+    base_dir: &Path,
+    name: &str,
+    current_password: Option<&str>,
+    backup_password: &str,
+    out: &Path,
+) -> Result<WalletFile> {
+    if backup_password.is_empty() {
+        return Err(PqChainError::Wallet(
+            "a backup password is required to export a wallet".to_string(),
+        ));
+    }
+    if out.exists() {
+        return Err(PqChainError::Wallet(format!(
+            "{} already exists; choose another --out path",
+            out.display()
+        )));
+    }
+    let wf = load_wallet(base_dir, name)?;
+    let kp = wf.to_keypair_with_password(current_password)?;
+    let mut backup = seal_keypair(
+        base_dir,
+        &wf.name,
+        &kp,
+        Some(backup_password),
+        wf.derivation_path.clone(),
+    )?;
+    backup.created_at_utc = wf.created_at_utc.clone();
+    if backup.address != wf.address {
+        return Err(PqChainError::Wallet(
+            "export self-check failed: address mismatch".to_string(),
+        ));
+    }
+    let tmp = out.with_extension("tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(&backup)?)?;
+    fs::rename(&tmp, out)?;
+    Ok(backup)
+}
+
+/// Import a wallet backup written by `export_wallet` (or a wallet JSON copied from another data dir).
+/// Decrypts it once to check that the key really matches the stored address before saving it.
+pub fn import_wallet(
+    base_dir: &Path,
+    file: &Path,
+    name: Option<&str>,
+    password: Option<&str>,
+) -> Result<WalletFile> {
+    let content = fs::read_to_string(file)?;
+    let mut wf: WalletFile = serde_json::from_str(&content)?;
+    wf.base_dir_hint = file.parent().map(|p| p.parent().unwrap_or(p).to_path_buf());
+    let kp = wf.to_keypair_with_password(password)?;
+    let address = encode_address(kp.scheme, &kp.pubkey_hash());
+    if address != wf.address {
+        return Err(PqChainError::Wallet(format!(
+            "backup is inconsistent: key belongs to {address}, file says {}",
+            wf.address
+        )));
+    }
+    let clean_name = sanitize_wallet_name(name.unwrap_or(&wf.name))?;
+    let path = new_wallet_path(base_dir, &clean_name)?;
+    let pw = if wf.password_protected {
+        password
+    } else {
+        None
+    };
+    let mut out = write_wallet_file(
+        base_dir,
+        &clean_name,
+        &path,
+        &kp,
+        pw,
+        wf.derivation_path.clone(),
+    )?;
+    out.created_at_utc = wf.created_at_utc;
+    fs::write(&path, serde_json::to_string_pretty(&out)?)?;
+    Ok(out)
+}
+
+fn new_wallet_path(base_dir: &Path, clean_name: &str) -> Result<PathBuf> {
     let dir = wallet_dir(base_dir);
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{clean_name}.json"));
     if path.exists() {
         return Err(PqChainError::Wallet(format!(
-            "wallet '{clean_name}' already exists at {}",
+            "wallet '{clean_name}' already exists at {}; pick another --name (existing wallets are never overwritten)",
             path.display()
         )));
     }
+    Ok(path)
+}
 
-    let kp = PqKeypair::generate_with_scheme(scheme)?;
+fn write_wallet_file(
+    base_dir: &Path,
+    clean_name: &str,
+    path: &Path,
+    kp: &PqKeypair,
+    password: Option<&str>,
+    derivation_path: Option<String>,
+) -> Result<WalletFile> {
+    let wf = seal_keypair(base_dir, clean_name, kp, password, derivation_path)?;
+    let tmp = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(&wf)?;
+    fs::write(&tmp, json)?;
+    fs::rename(&tmp, path)?;
+    Ok(wf)
+}
+
+fn seal_keypair(
+    base_dir: &Path,
+    clean_name: &str,
+    kp: &PqKeypair,
+    password: Option<&str>,
+    derivation_path: Option<String>,
+) -> Result<WalletFile> {
+    let scheme = kp.scheme;
     let pkh = kp.pubkey_hash();
     let address = encode_address(scheme, &pkh);
 
@@ -259,7 +430,7 @@ pub fn create_wallet_with_password(
     enc_key.zeroize();
 
     let wf = WalletFile {
-        name: clean_name,
+        name: clean_name.to_string(),
         scheme,
         algorithm: scheme.display_name().to_string(),
         security_family: scheme.security_family().to_string(),
@@ -274,12 +445,9 @@ pub fn create_wallet_with_password(
         nonce_hex: Some(hex::encode(nonce_arr)),
         encrypted_secret_key_hex: Some(hex::encode(ct)),
         created_at_utc: chrono::Utc::now().to_rfc3339(),
+        derivation_path,
         base_dir_hint: Some(base_dir.to_path_buf()),
     };
-    let tmp = path.with_extension("json.tmp");
-    let json = serde_json::to_string_pretty(&wf)?;
-    fs::write(&tmp, json)?;
-    fs::rename(&tmp, &path)?;
     Ok(wf)
 }
 

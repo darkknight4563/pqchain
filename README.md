@@ -8,13 +8,27 @@
 
 Works identically on **Windows, macOS, and Linux** using the prebuilt `ghcr.io/darkknight4563/pqchain:latest` image. Public seeds: `seed1.pqchain.net:19001` (Helsinki) and `seed2.pqchain.net:19001` (Ashburn, VA). Protocol v4 genesis hash: `000ce409c9f9ced67902560182d72cafa779e07c1b51c056d04e525d81dd5888`.
 
-### 1. Create a persistent post-quantum wallet & copy your `pq1...` address
+### 1. Create a wallet, write down its 24-word recovery phrase, copy your `pq1...` address
 ```bash
-docker run --rm -v pqchain-miner-data:/data \
+docker run --rm -it -v pqchain-miner-data:/data \
   ghcr.io/darkknight4563/pqchain:latest \
-  wallet new --name miner --scheme ml-dsa-65 --data-dir /data
+  wallet new --data-dir /data
 ```
-*(Your encrypted wallet is stored in the `pqchain-miner-data` Docker volume. Copy the printed `pq1...` address.)*
+*(Your encrypted wallet is stored in the `pqchain-miner-data` Docker volume. The 24 words are shown once and never saved: write them down. The same phrase also restores in the browser wallet at https://pqchain.net/wallet.)*
+
+Lost the volume or moving to a new machine? Restore the same address from your phrase:
+```bash
+docker run --rm -it -v pqchain-miner-data:/data ghcr.io/darkknight4563/pqchain:latest \
+  wallet restore --data-dir /data
+```
+
+Created your wallet with an older version (no phrase was shown)? It has no phrase, so back up the wallet itself and keep that file safe:
+```bash
+docker run --rm -it -v pqchain-miner-data:/data ghcr.io/darkknight4563/pqchain:latest \
+  wallet export --data-dir /data --out /data/miner-backup.json
+# later, on any machine:  pqchain wallet import --file miner-backup.json
+```
+`pqchain wallet show --data-dir /data` prints your address and whether it has a phrase.
 
 ### 2. Sync & mine blocks against `seed1` and `seed2`
 ```bash

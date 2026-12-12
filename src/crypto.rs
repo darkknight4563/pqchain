@@ -5,8 +5,12 @@ use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce, aead::Aead};
 use fips203::ml_kem_768;
 use fips203::traits::{Decaps, Encaps, KeyGen as KemKeyGen, SerDes as KemSerDes};
 use fips204::ml_dsa_65;
-use fips204::traits::{SerDes as DsaSerDes, Signer as DsaSigner, Verifier as DsaVerifier};
-use fips205::traits::{SerDes as SlhSerDes, Signer as SlhSigner, Verifier as SlhVerifier};
+use fips204::traits::{
+    KeyGen as DsaKeyGen, SerDes as DsaSerDes, Signer as DsaSigner, Verifier as DsaVerifier,
+};
+use fips205::traits::{
+    KeyGen as SlhKeyGen, SerDes as SlhSerDes, Signer as SlhSigner, Verifier as SlhVerifier,
+};
 use fips205::{slh_dsa_shake_128f, slh_dsa_shake_128s};
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256};
@@ -233,6 +237,83 @@ impl PqKeypair {
                     .to_string(),
             )),
         }
+    }
+
+    /// Deterministically derive a keypair from a BIP-39 English recovery phrase.
+    ///
+    /// This MUST stay byte-for-byte identical to `pq_derive_from_seed` in `wasm-wallet/src/lib.rs`
+    /// (path `m/pq-bip39/{scheme}/{account}`), so a phrase restores the same `pq1...` address in the
+    /// CLI and in the browser wallet at pqchain.net/wallet.
+    pub fn derive_from_mnemonic(
+        scheme: SignatureScheme,
+        phrase: &str,
+        passphrase: &str,
+        account_index: u32,
+    ) -> Result<Self> {
+        use bip39::{Language, Mnemonic};
+        let normalized = phrase
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        let mnemonic =
+            Mnemonic::parse_in_normalized(Language::English, &normalized).map_err(|e| {
+                PqChainError::Wallet(format!(
+                    "invalid recovery phrase (a word is misspelled or the checksum is wrong): {e}"
+                ))
+            })?;
+        let mut bip39_seed = mnemonic.to_seed_normalized(passphrase);
+        let mut master: [u8; 32] = {
+            let mut h = Sha3_256::new();
+            h.update(b"PQCHAIN_HD_MASTER_V2");
+            h.update(bip39_seed);
+            h.finalize().into()
+        };
+        bip39_seed.zeroize();
+        let mut subseed: [u8; 32] = {
+            let mut h = Sha3_256::new();
+            h.update(b"PQCHAIN_HD_ACCOUNT_V2");
+            h.update(master);
+            h.update([scheme.version_byte()]);
+            h.update(account_index.to_le_bytes());
+            h.finalize().into()
+        };
+        master.zeroize();
+        let mut rng = HdDrbg::new(subseed);
+        subseed.zeroize();
+
+        let (public_key, secret_key) = match scheme {
+            SignatureScheme::MlDsa65 => {
+                let (pk, sk) = ml_dsa_65::KG::try_keygen_with_rng(&mut rng).map_err(|e| {
+                    PqChainError::Crypto(format!("ML-DSA-65 HD derivation failed: {e}"))
+                })?;
+                (pk.into_bytes().to_vec(), sk.into_bytes().to_vec())
+            }
+            SignatureScheme::SlhDsaShake128f => {
+                let (pk, sk) =
+                    slh_dsa_shake_128f::KG::try_keygen_with_rng(&mut rng).map_err(|e| {
+                        PqChainError::Crypto(format!("SLH-DSA-128f HD derivation failed: {e}"))
+                    })?;
+                (pk.into_bytes().to_vec(), sk.into_bytes().to_vec())
+            }
+            SignatureScheme::SlhDsaShake128s => {
+                let (pk, sk) =
+                    slh_dsa_shake_128s::KG::try_keygen_with_rng(&mut rng).map_err(|e| {
+                        PqChainError::Crypto(format!("SLH-DSA-128s HD derivation failed: {e}"))
+                    })?;
+                (pk.into_bytes().to_vec(), sk.into_bytes().to_vec())
+            }
+            SignatureScheme::PqScript => {
+                return Err(PqChainError::Crypto(
+                    "cannot derive a keypair for PqScript".to_string(),
+                ));
+            }
+        };
+        Ok(Self {
+            scheme,
+            public_key,
+            secret_key,
+        })
     }
 
     pub fn from_bytes(
@@ -908,4 +989,86 @@ pub fn run_crypto_benchmarks(iterations: usize) -> Result<CryptoBenchReport> {
         ml_kem_handshake_ms: kem_ms,
         blake3_hashes_per_sec: blake3_hps,
     })
+}
+
+/// Generate a fresh 24-word BIP-39 English recovery phrase from 256 bits of OS entropy.
+pub fn generate_recovery_phrase() -> Result<String> {
+    use rand_core::{OsRng, RngCore};
+    let mut entropy = [0u8; 32];
+    OsRng.fill_bytes(&mut entropy);
+    let m = bip39::Mnemonic::from_entropy_in(bip39::Language::English, &entropy)
+        .map_err(|e| PqChainError::Wallet(format!("failed to build recovery phrase: {e}")));
+    entropy.zeroize();
+    Ok(m?.to_string())
+}
+
+/// Deterministic SHA3-256 counter-mode DRBG for HD-PQ key derivation.
+/// Identical to `Sha3CounterRng` in `wasm-wallet/src/lib.rs`; do not change one without the other.
+struct HdDrbg {
+    seed: [u8; 32],
+    counter: u64,
+    buf: [u8; 32],
+    pos: usize,
+}
+
+impl HdDrbg {
+    fn new(seed: [u8; 32]) -> Self {
+        Self {
+            seed,
+            counter: 0,
+            buf: [0u8; 32],
+            pos: 32,
+        }
+    }
+
+    fn refill(&mut self) {
+        let mut h = Sha3_256::new();
+        h.update(b"PQCHAIN_HD_DRBG_V1");
+        h.update(self.seed);
+        h.update(self.counter.to_le_bytes());
+        self.buf = h.finalize().into();
+        self.counter = self.counter.wrapping_add(1);
+        self.pos = 0;
+    }
+}
+
+impl rand_core::RngCore for HdDrbg {
+    fn next_u32(&mut self) -> u32 {
+        let mut b = [0u8; 4];
+        self.fill_bytes(&mut b);
+        u32::from_le_bytes(b)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut b = [0u8; 8];
+        self.fill_bytes(&mut b);
+        u64::from_le_bytes(b)
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        let mut written = 0;
+        while written < dest.len() {
+            if self.pos >= 32 {
+                self.refill();
+            }
+            let take = (32 - self.pos).min(dest.len() - written);
+            dest[written..written + take].copy_from_slice(&self.buf[self.pos..self.pos + take]);
+            self.pos += take;
+            written += take;
+        }
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> std::result::Result<(), rand_core::Error> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
+impl rand_core::CryptoRng for HdDrbg {}
+
+impl Drop for HdDrbg {
+    fn drop(&mut self) {
+        self.seed.zeroize();
+        self.buf.zeroize();
+    }
 }

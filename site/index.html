@@ -1149,7 +1149,7 @@ curl -s https://pqchain.net/api/peers</pre>
       const ctx = canvas.getContext('2d');
       let w = 0, h = 0, t = cfg.t0 || 0, raf = null, visible = false;
       function resize() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         w = canvas.clientWidth; h = canvas.clientHeight;
         canvas.width = w * dpr; canvas.height = h * dpr;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1183,7 +1183,16 @@ curl -s https://pqchain.net/api/peers</pre>
         }
         ctx.globalAlpha = 1;
       }
-      function loop() { t += cfg.speed; draw(); raf = visible ? requestAnimationFrame(loop) : null; }
+      // Throttled to ~30 fps (and paused when off-screen or the tab is hidden) to keep CPU use low.
+      let last = 0;
+      function loop(now) {
+        raf = visible && !document.hidden ? requestAnimationFrame(loop) : null;
+        if (now - last < 33) return;
+        t += cfg.speed * 2; last = now; draw();
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && visible && !raf && !reduceMotion) raf = requestAnimationFrame(loop);
+      });
       new IntersectionObserver(([e]) => {
         visible = e.isIntersecting;
         if (visible && !raf && !reduceMotion) raf = requestAnimationFrame(loop);
