@@ -4778,3 +4778,56 @@ fn cli_and_wasm_bip39_24_word_wallet_create_and_restore_exact_address_match() {
 
     let _ = std::fs::remove_dir_all(&tmp_root);
 }
+
+#[test]
+fn wallet_export_import_keeps_address_and_missing_seal_is_reported() {
+    use pqchain::wallet::{create_wallet_with_password, export_wallet, import_wallet, load_wallet};
+    let tmp = |tag: &str| {
+        let p = std::env::temp_dir().join(format!(
+            "pqchain_test_export_{tag}_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&p);
+        p
+    };
+    let (a, b, c) = (tmp("a"), tmp("b"), tmp("c"));
+
+    // Wallet sealed with the local .wallet_seal.key (no password), like most miner wallets.
+    let orig = create_wallet_with_password(&a, "miner", SignatureScheme::MlDsa65, None).unwrap();
+    let backup = a.join("miner-backup.json");
+    export_wallet(&a, "miner", None, "backup-pw", &backup).unwrap();
+    let raw = std::fs::read_to_string(&backup).unwrap();
+    assert!(!raw.contains("\"secret_key_hex\""));
+    assert!(
+        export_wallet(&a, "miner", None, "backup-pw", &backup).is_err(),
+        "never overwrite"
+    );
+
+    assert!(import_wallet(&b, &backup, None, Some("wrong")).is_err());
+    let imported = import_wallet(&b, &backup, None, Some("backup-pw")).unwrap();
+    assert_eq!(imported.address, orig.address);
+    let kp = load_wallet(&b, "miner")
+        .unwrap()
+        .to_keypair_with_password(Some("backup-pw"))
+        .unwrap();
+    assert_eq!(kp.public_key, orig.public_key_bytes().unwrap());
+
+    // A wallet JSON copied without its seal key gives a clear error and does NOT create a new seal.
+    std::fs::create_dir_all(c.join("wallets")).unwrap();
+    std::fs::copy(a.join("wallets/miner.json"), c.join("wallets/miner.json")).unwrap();
+    let err = match load_wallet(&c, "miner")
+        .unwrap()
+        .to_keypair_with_password(None)
+    {
+        Ok(_) => panic!("decrypt without seal must fail"),
+        Err(e) => e,
+    };
+    assert!(err.to_string().contains(".wallet_seal.key"), "{err}");
+    assert!(!c.join("wallets/.wallet_seal.key").exists());
+    for d in [a, b, c] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

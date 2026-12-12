@@ -27,6 +27,22 @@ fn derive_wallet_key_argon2id(password: &[u8], salt: &[u8; 16]) -> Result<[u8; 3
     Ok(key)
 }
 
+/// Load the existing local seal key. Never creates one: a freshly generated seal can never decrypt
+/// an existing wallet, and creating it silently turns "seal file missing" into a "wrong password" error.
+fn load_existing_local_seal(base_dir: &Path) -> Result<Vec<u8>> {
+    let seal_path = wallet_dir(base_dir).join(WALLET_SEAL_KEY_FILE);
+    if !seal_path.exists() {
+        return Err(PqChainError::Wallet(format!(
+            "this wallet was sealed with {} but that file is missing; copy it back from the \
+             original data directory (or restore from your 24-word recovery phrase)",
+            seal_path.display()
+        )));
+    }
+    let raw = fs::read_to_string(&seal_path)?;
+    hex::decode(raw.trim())
+        .map_err(|e| PqChainError::Wallet(format!("corrupt local wallet seal key: {e}")))
+}
+
 fn load_or_create_local_seal(base_dir: &Path) -> Result<Vec<u8>> {
     let dir = wallet_dir(base_dir);
     fs::create_dir_all(&dir)?;
@@ -148,7 +164,7 @@ impl WalletFile {
             let base = self.base_dir_hint.as_deref().ok_or_else(|| {
                 PqChainError::Wallet("missing wallet base_dir for local seal key".to_string())
             })?;
-            load_or_create_local_seal(base)?
+            load_existing_local_seal(base)?
         };
 
         let mut enc_key = derive_wallet_key_argon2id(&secret_material, &salt)?;
@@ -327,6 +343,84 @@ pub fn create_wallet_with_password(
     let (wf, mut mnemonic) = create_wallet_with_mnemonic(base_dir, name, scheme, password)?;
     mnemonic.zeroize();
     Ok(wf)
+}
+
+/// Write a standalone, password-encrypted copy of an existing wallet to `out`. Works for wallets made
+/// before 24-word phrases existed. The copy does not depend on `.wallet_seal.key`, so it can be moved
+/// to any machine and brought back with `import_wallet`.
+pub fn export_wallet(
+    base_dir: &Path,
+    name: &str,
+    current_password: Option<&str>,
+    backup_password: &str,
+    out: &Path,
+) -> Result<WalletFile> {
+    if backup_password.is_empty() {
+        return Err(PqChainError::Wallet(
+            "a backup password is required to export a wallet".to_string(),
+        ));
+    }
+    if out.exists() {
+        return Err(PqChainError::Wallet(format!(
+            "{} already exists; choose another --out path",
+            out.display()
+        )));
+    }
+    let wf = load_wallet(base_dir, name)?;
+    let kp = wf.to_keypair_with_password(current_password)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let staging = parent.join(format!(".pqchain-export-{stamp}"));
+    let result = (|| {
+        let mut backup =
+            save_encrypted_wallet_keypair(&staging, &wf.name, &kp, Some(backup_password))?;
+        if backup.address != wf.address {
+            return Err(PqChainError::Wallet(
+                "export self-check failed: address mismatch".to_string(),
+            ));
+        }
+        backup.created_at_utc = wf.created_at_utc.clone();
+        fs::write(out, serde_json::to_string_pretty(&backup)?)?;
+        Ok(backup)
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
+/// Import a backup written by `export_wallet`, or a wallet JSON copied from another data dir
+/// (with its `.wallet_seal.key` next to it if it has no password). Decrypts it once to check that
+/// the key really matches the stored address before saving it.
+pub fn import_wallet(
+    base_dir: &Path,
+    file: &Path,
+    name: Option<&str>,
+    password: Option<&str>,
+) -> Result<WalletFile> {
+    let content = fs::read_to_string(file)?;
+    let mut wf: WalletFile = serde_json::from_str(&content)?;
+    // `<data-dir>/wallets/<name>.json` -> `<data-dir>`, where `.wallet_seal.key` lives for unprotected wallets.
+    wf.base_dir_hint = file.parent().map(|p| p.parent().unwrap_or(p).to_path_buf());
+    let kp = wf.to_keypair_with_password(password)?;
+    let address = encode_address(kp.scheme, &kp.pubkey_hash());
+    if address != wf.address {
+        return Err(PqChainError::Wallet(format!(
+            "backup is inconsistent: key belongs to {address}, file says {}",
+            wf.address
+        )));
+    }
+    let target = name.unwrap_or(&wf.name).to_string();
+    let pw = if wf.password_protected {
+        password
+    } else {
+        None
+    };
+    save_encrypted_wallet_keypair(base_dir, &target, &kp, pw)
 }
 
 pub fn load_wallet(base_dir: &Path, name: &str) -> Result<WalletFile> {
