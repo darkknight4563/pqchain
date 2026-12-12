@@ -16,6 +16,14 @@ docker run --rm --pull=always -v pqchain-miner-data:/data \
 ```
 *(Prints your `pq1...` address AND your 24-word BIP-39 recovery phrase. The exact same 24 words restore the identical `pq1...` address via `pqchain wallet restore` or in the browser wallet at https://pqchain.net/wallet.)*
 
+Made your wallet with an older image (no 24-word phrase was shown)? It still works. Back it up as a portable, password-encrypted file:
+```bash
+docker run --rm -it -v pqchain-miner-data:/data ghcr.io/darkknight4563/pqchain:latest \
+  wallet export --name miner --data-dir /data --out /data/miner-backup.json
+# later, on any machine:  pqchain wallet import --file miner-backup.json
+```
+To restore from 24 words, run `wallet restore --name miner --data-dir /data` with `docker run -it` and type the phrase at the hidden prompt.
+
 ### 2. Sync & mine blocks against `seed1` and `seed2`
 ```bash
 docker run -d --name pqchain-miner --restart unless-stopped \

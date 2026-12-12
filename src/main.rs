@@ -14,8 +14,8 @@ use pqchain::types::{
     format_pqc,
 };
 use pqchain::wallet::{
-    build_and_sign_transaction, create_wallet_with_mnemonic, list_wallets, load_wallet,
-    restore_wallet_from_mnemonic,
+    build_and_sign_transaction, create_wallet_with_mnemonic, export_wallet, import_wallet,
+    list_wallets, load_wallet, restore_wallet_from_mnemonic,
 };
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
@@ -312,9 +312,10 @@ enum WalletAction {
     Restore {
         #[arg(long)]
         name: String,
-        /// 24-word BIP-39 English recovery phrase (same phrase works in pqchain.net/wallet)
+        /// 24-word BIP-39 recovery phrase. Leave it out to type it into a hidden prompt instead
+        /// (keeps it out of your shell history). Same phrase works in pqchain.net/wallet.
         #[arg(long)]
-        mnemonic: String,
+        mnemonic: Option<String>,
         /// Signature scheme: ml-dsa-65 (default), slh-dsa-128f, or slh-dsa-128s
         #[arg(long, default_value = "ml-dsa-65")]
         scheme: String,
@@ -335,6 +336,60 @@ enum WalletAction {
         #[arg(long, default_value = "./data/node1")]
         data_dir: PathBuf,
     },
+    /// Show one wallet's address and where its file is
+    Show {
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "./data/node1")]
+        data_dir: PathBuf,
+    },
+    /// Save a portable, password-encrypted backup file of a wallet (use this for wallets made
+    /// before 24-word phrases existed)
+    Export {
+        #[arg(long)]
+        name: String,
+        /// Where to write the backup file
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value = "./data/node1")]
+        data_dir: PathBuf,
+        /// Current wallet password, if it has one (falls back to PQCHAIN_WALLET_PASSWORD)
+        #[arg(long)]
+        password: Option<String>,
+        /// Password for the backup file (prompted, hidden, if omitted)
+        #[arg(long)]
+        backup_password: Option<String>,
+    },
+    /// Import a backup made with `wallet export`, or a wallet .json copied from another data dir
+    Import {
+        #[arg(long)]
+        file: PathBuf,
+        /// Name to save it under (defaults to the name inside the file)
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long, default_value = "./data/node1")]
+        data_dir: PathBuf,
+        /// Backup or wallet password, if it has one (prompted, hidden, if omitted on a terminal)
+        #[arg(long)]
+        password: Option<String>,
+    },
+}
+
+fn stdin_is_tty() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal()
+}
+
+/// Read a secret from a hidden terminal prompt, or one line of stdin when it is piped.
+fn read_secret(prompt: &str) -> Result<String> {
+    if stdin_is_tty() {
+        rpassword::prompt_password(prompt)
+            .map_err(|e| PqChainError::Wallet(format!("prompt failed: {e}")))
+    } else {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        Ok(line.trim_end_matches(['\r', '\n']).to_string())
+    }
 }
 
 #[tokio::main]
@@ -599,6 +654,10 @@ async fn run(cli: Cli) -> Result<()> {
                 password,
             } => {
                 let parsed_scheme = SignatureScheme::parse_str(&scheme)?;
+                let mnemonic = match mnemonic {
+                    Some(m) => m,
+                    None => read_secret("Enter your 24-word recovery phrase (hidden): ")?,
+                };
                 let pass = password
                     .or_else(|| std::env::var("PQCHAIN_WALLET_PASSWORD").ok())
                     .filter(|s| !s.is_empty());
@@ -626,6 +685,81 @@ async fn run(cli: Cli) -> Result<()> {
                     wf.scheme.version_byte(),
                     account_index
                 );
+            }
+            WalletAction::Show { name, data_dir } => {
+                let wf = load_wallet(&data_dir, &name)?;
+                println!("Wallet '{}'", wf.name);
+                println!(
+                    "  Scheme     : {} (v0x{:02x})",
+                    wf.algorithm,
+                    wf.scheme.version_byte()
+                );
+                println!("  Address    : {}", wf.address);
+                println!("  Created    : {}", wf.created_at_utc);
+                println!(
+                    "  File       : {}",
+                    pqchain::wallet::wallet_dir(&data_dir)
+                        .join(format!("{}.json", wf.name))
+                        .display()
+                );
+                println!(
+                    "  Tip        : no 24-word phrase for this wallet? Back it up with `pqchain wallet export --name {} --out <file>`",
+                    wf.name
+                );
+            }
+            WalletAction::Export {
+                name,
+                out,
+                data_dir,
+                password,
+                backup_password,
+            } => {
+                let current = password
+                    .or_else(|| std::env::var("PQCHAIN_WALLET_PASSWORD").ok())
+                    .filter(|s| !s.is_empty());
+                let backup_pw = match backup_password.filter(|s| !s.is_empty()) {
+                    Some(p) => p,
+                    None => {
+                        let p = read_secret("Choose a password for the backup file: ")?;
+                        if stdin_is_tty() && read_secret("Repeat password: ")? != p {
+                            return Err(PqChainError::Wallet(
+                                "passwords did not match".to_string(),
+                            ));
+                        }
+                        p
+                    }
+                };
+                let wf = export_wallet(&data_dir, &name, current.as_deref(), &backup_pw, &out)?;
+                println!(
+                    "Wrote encrypted backup of '{}' to {}",
+                    wf.name,
+                    out.display()
+                );
+                println!("  Address    : {}", wf.address);
+                println!(
+                    "  Restore on any machine with: pqchain wallet import --file <backup file>"
+                );
+            }
+            WalletAction::Import {
+                file,
+                name,
+                data_dir,
+                password,
+            } => {
+                let pass = match password
+                    .or_else(|| std::env::var("PQCHAIN_WALLET_PASSWORD").ok())
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(p) => Some(p),
+                    None if stdin_is_tty() => {
+                        Some(read_secret("Backup password (press Enter if none): ")?)
+                            .filter(|s| !s.is_empty())
+                    }
+                    None => None,
+                };
+                let wf = import_wallet(&data_dir, &file, name.as_deref(), pass.as_deref())?;
+                println!("Imported wallet '{}' into {}", wf.name, data_dir.display());
+                println!("  Address    : {}", wf.address);
             }
             WalletAction::List { data_dir } => {
                 let wallets = list_wallets(&data_dir)?;
