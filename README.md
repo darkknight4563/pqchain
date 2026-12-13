@@ -10,7 +10,7 @@
 
 **Why participate?** Test a miner against other implementations, measure how your node recovers after downtime, or help fix sync failures. Submit a [test report](https://github.com/darkknight4563/pqchain/issues/new?template=testnet.yml) or a pull request. We credit verified contributions in release notes under your chosen handle if you opt in. Hashrate, blocks found and wallet count earn no extra credit.
 
-**Mainnet plan.** Start from a fresh genesis with no presale or premine. Founder funding and the final subsidy split remain undecided pending legal review. Launch requires an independent audit, remediation and public release of the configuration and start time. No launch date is set.
+**Mainnet plan.** Start from a fresh genesis with no presale or premine. Founder/dev fund: to be decided after legal review, fully disclosed and vested before mainnet. The final subsidy split remains undecided. Launch requires an independent audit, remediation and public release of the configuration and start time. No launch date is set.
 
 **Public testnet only.** Through height 420,000 inclusive, 10% of the subsidy exercises the treasury code. At the initial 50 PQC subsidy, the miner receives 45 testnet PQC plus fees. See [issuance and launch policy](docs/TOKENOMICS.md).
 
