@@ -240,9 +240,9 @@ address         = Bech32m("pq", address_payload)   # canonical lowercase round-t
       <tbody>
         <tr><td>Hard Supply Cap</td><td><strong>21,000,000 PQC</strong> (1 PQC = 100,000,000 quanta)</td></tr>
         <tr><td>Initial Block Subsidy</td><td><strong>50 PQC</strong> per block, halving every <strong>210,000 blocks</strong> (~4 years at 10-min mainnet target)</td></tr>
-        <tr><td>Premine</td><td><strong>0% hidden premine</strong></td></tr>
+        <tr><td>Premine</td><td><strong>Mainnet plan: no presale or premine. Founder funding and the final subsidy split remain undecided pending legal review.</strong></td></tr>
         <tr><td>Coinbase Maturity</td><td><strong>100 blocks</strong> before coinbase rewards become spendable</td></tr>
-        <tr><td>Optional Protocol Treasury</td><td>Genesis-committed 90% Miner / 10% on-chain PQScript 2-of-3 Multisig + CLTV Treasury during Epochs 0–1 (hard-capped at 25% in consensus, sunsets automatically at height 420,000; fees remain 100% miner-only), or 0% pure PoW.</td></tr>
+        <tr><td>Testnet treasury</td><td>10% of subsidy through height 420,000 inclusive. Testnet PQC has no monetary value and will not transfer. Mainnet starts from a fresh genesis.</td></tr>
         <tr><td>Fee Market</td><td>SegWit-style 4x base / 1x witness discount (<code>4M WU</code> block limit, <code>1,000 quanta/kWU</code> min relay fee) so prunable SLH-DSA signatures remain affordable.</td></tr>
       </tbody>
     </table>
@@ -251,8 +251,7 @@ address         = Bech32m("pq", address_payload)   # canonical lowercase round-t
     <ol>
       <li><strong>Public Multi-Region Testnet:</strong> Dockerized seed nodes with authenticated P2P, rate-limited faucet, live explorer, and 292 KB BIP-39/HTLC WASM browser wallet.</li>
       <li><strong>Independent Security Audit:</strong> Formal third-party review of the frozen Protocol v4 specification (<code>docs/CONSENSUS-SPEC.md</code>), threat model (<code>docs/THREAT-MODEL.md</code>), FIPS 203/204/205 integration, PQScript VM, fuzz harnesses, and P2P DoS resistance.</li>
-      <li><strong>DEX Bridge Bootstrapping:</strong> 1:1 HTLC/multisig wrapped <code>wPQC</code> pools on Base/Ethereum/Solana DEXs for immediate price discovery and CoinGecko/CMC tracking.</li>
-      <li><strong>Native L1 Exchange &amp; Hardware Wallet Listings:</strong> Rosetta/Mesh v1.4.13 deposit/withdrawal APIs (with historical balance reconciliation) and BIP-143/341-style v3 sighash offline signing for Tier-2 and Tier-1 CEXs.</li>
+      <li><strong>Launch review:</strong> Publish findings, verify fixes independently and release genesis inputs and the start time before mining opens.</li>
     </ol>
   </article>
 
