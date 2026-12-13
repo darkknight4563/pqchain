@@ -393,8 +393,8 @@
               <div class="slider-row">
                 <label><span>Governance Model</span></label>
                 <select id="govModel" onchange="updateEmission()" style="width:100%;">
-                  <option value="treasury">90% Miner / 10% Timelocked Multisig Dev Treasury (Epochs 0–1 only)</option>
-                  <option value="pure">100% Pure Fair-Launch PoW (0% Protocol Treasury)</option>
+                  <option value="treasury">Simulation: 10% treasury for two epochs</option>
+                  <option value="pure">Simulation: 100% to miners</option>
                 </select>
               </div>
             </div>
@@ -521,9 +521,7 @@ OP_ENDIF</pre>
       <div class="section-kicker">Monetary Policy &amp; Economics</div>
       <h2 class="section-title">Transparent, Bitcoin-Grade Scarcity</h2>
       <p class="section-sub">
-        Hard-capped at <strong>21,000,000 PQC</strong> with zero hidden premine, predictable 4-year halvings,
-        witness-discounted fees for hash-based vaults, and an optional on-chain timelocked multisig treasury for
-        audits and liquidity.
+        Mainnet is planned with a fresh genesis and no presale or premine. Founder funding and the final subsidy split remain undecided pending legal review. Testnet PQC has no monetary value and will not transfer.
       </p>
 
       <div class="grid-3">
@@ -536,8 +534,8 @@ OP_ENDIF</pre>
           <p class="muted small">Permanent UTXO bytes carry 4x weight while prunable ML-DSA / SLH-DSA witness bytes carry 1x weight—keeping 17 KB hash-based vaults affordable.</p>
         </div>
         <div class="card">
-          <h3>Bridge-First Liquidity Path</h3>
-          <p class="muted small">Native SHA3-256 HTLCs &amp; cross-family multisig vaults enable 1:1 wrapped <span class="mono">wPQC</span> liquidity on EVM/Solana DEXs ahead of native CEX listings.</p>
+          <h3>Testnet treasury</h3>
+          <p class="muted small">The testnet sends 10% of the subsidy to a treasury through block 420,000 inclusive. Miners keep all fees.</p>
         </div>
       </div>
     </section>
@@ -559,13 +557,13 @@ OP_ENDIF</pre>
         </div>
         <div class="card roadmap-step">
           <span class="status-badge" style="background:rgba(56,189,248,0.12); color:var(--cyan);">PLANNED</span>
-          <h3 style="margin-top:10px;">Phase 3 · Audit &amp; DEX Bridge</h3>
-          <p class="muted small">Independent cryptographic &amp; consensus audit, Rosetta/Mesh exchange API, and 1:1 HTLC-backed wrapped <span class="mono">wPQC</span> DEX pools.</p>
+          <h3 style="margin-top:10px;">Phase 3 · Independent audit</h3>
+          <p class="muted small">Publish the audit scope and findings, fix serious issues and verify the fixes independently.</p>
         </div>
         <div class="card roadmap-step">
           <span class="status-badge" style="background:rgba(168,85,247,0.14); color:#d8b4fe;">PLANNED</span>
-          <h3 style="margin-top:10px;">Phase 4 · Mainnet &amp; Listings</h3>
-          <p class="muted small">Fair-launch genesis, CoinGecko/CMC tracking, native L1 CEX integrations, and institutional cross-family PQ custody vaults.</p>
+          <h3 style="margin-top:10px;">Phase 4 · Mainnet</h3>
+          <p class="muted small">Publish the configuration, genesis inputs and start time so miners can verify the launch.</p>
         </div>
       </div>
     </section>
