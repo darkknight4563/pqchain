@@ -4,6 +4,16 @@
 
 **PQChain** is a working, multi-node **crypto-agile** post-quantum blockchain written in pure safe Rust. It provides defense-in-depth across two completely independent mathematical hardness families—**module lattices (ML-DSA-65)** and **stateless hash trees (SLH-DSA / SPHINCS+)**—plus mutually authenticated, post-quantum encrypted P2P networking (**ML-KEM-768 + ML-DSA-65 + ChaCha20-Poly1305**).
 
+## What do I get for mining?
+
+**Testnet PQC has no monetary value.** The chain can reset. Mined coins, faucet balances and mining history will not carry over to mainnet. There is no conversion, airdrop, paid bounty or right to future tokens. Electricity and hardware costs are yours.
+
+**Why participate?** Test a miner against other implementations, measure how your node recovers after downtime, or help fix sync failures. Submit a [test report](https://github.com/darkknight4563/pqchain/issues/new?template=testnet.yml) or a pull request. We credit verified contributions in release notes under your chosen handle if you opt in. Hashrate, blocks found and wallet count earn no extra credit.
+
+**Mainnet plan.** Start from a fresh genesis with no presale or premine. Founder funding and the final subsidy split remain undecided pending legal review. Launch requires an independent audit, remediation and public release of the configuration and start time. No launch date is set.
+
+**Public testnet only.** Through height 420,000 inclusive, 10% of the subsidy exercises the treasury code. At the initial 50 PQC subsidy, the miner receives 45 testnet PQC plus fees. See [issuance and launch policy](docs/TOKENOMICS.md).
+
 ## Join & Mine the Public Testnet (Docker — No Rust Required)
 
 Works identically on **Windows, macOS, and Linux** using the prebuilt `ghcr.io/darkknight4563/pqchain:latest` image. Public seeds: `seed1.pqchain.net:19001` (Helsinki) and `seed2.pqchain.net:19001` (Ashburn, VA). Protocol v4 genesis hash: `000ce409c9f9ced67902560182d72cafa779e07c1b51c056d04e525d81dd5888`.
@@ -51,9 +61,9 @@ docker exec pqchain-miner pqchain balance --address <YOUR_PQ1_ADDRESS> --node ht
 - **Non-Custodial Browser Wallet & Testnet Faucet:** https://pqchain.net/wallet
 
 ### 4. Multi-Core Standalone Miner (Solo Stratum v1 & `getblocktemplate`)
-Mine across **all CPU cores** (`--threads 0`) directly against the public Solo Stratum v1 server (`seed1.pqchain.net:3333`) or any PQChain node without syncing a separate node. Every block you find pays the coinbase **directly to your own `pq1...` address on-chain** (zero custody):
+Mine across **all CPU cores** (`--threads 0`) directly against the public Solo Stratum v1 server (`seed1.pqchain.net:3333`) or any PQChain node without syncing a separate node. Every block you find credits the miner share in testnet PQC **directly to your own `pq1...` address on-chain** (zero custody):
 ```bash
-# Fastest: multi-core Solo Stratum v1 mining (direct on-chain payouts to your pq1... address)
+# Fastest: multi-core Solo Stratum v1 mining (testnet credits to your pq1... address)
 docker run --rm --init --pull=always ghcr.io/darkknight4563/pqchain:latest \
   miner --address <YOUR_PQ1_ADDRESS> --stratum stratum+tcp://seed1.pqchain.net:3333 --worker rig1 --threads 0
 
