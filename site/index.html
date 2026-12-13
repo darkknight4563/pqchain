@@ -606,8 +606,8 @@
                 <div class="slider-row">
                   <label><span>Governance model</span></label>
                   <select id="govModel" onchange="updateEmission()" style="width:100%;">
-                    <option value="treasury">90% Miner / 10% Timelocked Multisig Dev Treasury (Epochs 0–1 only)</option>
-                    <option value="pure">100% Pure Fair-Launch PoW (0% Protocol Treasury)</option>
+                    <option value="treasury">Simulation: 10% treasury for two epochs</option>
+                    <option value="pure">Simulation: 100% to miners</option>
                   </select>
                 </div>
               </div>
@@ -736,8 +736,7 @@ OP_ENDIF</pre>
         <div class="sec-head reveal">
           <h2>Scarce by design.<br /><span class="soft">Fair by default.</span></h2>
           <p class="sec-lede bar">
-            Hard-capped supply, predictable halvings, a witness-discounted fee market, and an optional on-chain
-            timelocked treasury that sunsets automatically.
+            Mainnet is planned with a fresh genesis and no presale or premine. Founder funding and the final subsidy split remain undecided pending legal review. Testnet PQC has no monetary value and will not transfer.
           </p>
         </div>
         <div class="num-row reveal">
@@ -756,8 +755,8 @@ OP_ENDIF</pre>
             <p class="muted small" style="margin:0;">Permanent UTXO bytes carry 4x weight, prunable PQ witness bytes 1x, so 17 KB hash-based vaults stay affordable.</p>
           </div>
           <div class="card reveal">
-            <h3>Bridge-first liquidity</h3>
-            <p class="muted small" style="margin:0;">Native SHA3-256 HTLCs and cross-family multisig vaults are the path to 1:1 wrapped <span class="mono">wPQC</span> liquidity on DEXs ahead of native listings.</p>
+            <h3>Testnet treasury</h3>
+            <p class="muted small" style="margin:0;">The testnet sends 10% of the subsidy to a treasury through block 420,000 inclusive. Miners keep all fees.</p>
           </div>
         </div>
       </div>
@@ -794,16 +793,16 @@ OP_ENDIF</pre>
             <div class="phase-art" style="background: radial-gradient(circle at 20% 0%, rgba(123,97,255,.8), transparent 60%), linear-gradient(135deg, #1a1240, #0b0b18);"><b>03</b></div>
             <div class="phase-body">
               <span class="status-badge" style="align-self:flex-start; background:rgba(34,211,238,.12); color:var(--g2); border:1px solid rgba(34,211,238,.3);">PLANNED</span>
-              <h3>Audit &amp; DEX bridge</h3>
-              <p>Independent cryptographic and consensus audit, Rosetta conformance, and 1:1 HTLC-backed wrapped <span class="mono">wPQC</span> DEX pools.</p>
+              <h3>Independent audit</h3>
+              <p>Publish the audit scope and findings, fix serious issues and verify the fixes independently.</p>
             </div>
           </article>
           <article class="phase">
             <div class="phase-art" style="background: radial-gradient(circle at 50% 130%, rgba(123,97,255,.7), transparent 60%), radial-gradient(circle at 100% 0%, rgba(92,242,176,.5), transparent 50%), #0b0b18;"><b>04</b></div>
             <div class="phase-body">
               <span class="status-badge" style="align-self:flex-start; background:rgba(123,97,255,.14); color:#b6a8ff; border:1px solid rgba(123,97,255,.35);">PLANNED</span>
-              <h3>Mainnet &amp; listings</h3>
-              <p>Fair-launch genesis, market-data tracking, native exchange integrations and institutional cross-family PQ custody vaults.</p>
+              <h3>Mainnet</h3>
+              <p>Publish the configuration, genesis inputs and start time so miners can verify the launch.</p>
             </div>
           </article>
         </div>
@@ -859,6 +858,7 @@ OP_ENDIF</pre>
             <a class="btn-ghost" href="/wallet" style="font-size:13px;">Or claim 5 testnet PQC in the Wallet →</a>
           </div>
           <p style="margin:0 0 18px; color:var(--muted); font-size:14px;">
+            <strong>Testnet only.</strong> No conversion, airdrop or paid rewards. Help test miner compatibility and node recovery. <a href="https://github.com/darkknight4563/pqchain/issues/new?template=testnet.yml">Submit a test report</a> for optional release-note credit after verification.<br />
             Runs identically on Windows, macOS, and Linux via <code style="font-family:var(--mono); color:#fff;">ghcr.io/darkknight4563/pqchain:latest</code>. Seeds: <code style="font-family:var(--mono); color:var(--g2);">seed1.pqchain.net:19001</code> &amp; <code style="font-family:var(--mono); color:var(--g2);">seed2.pqchain.net:19001</code>.
           </p>
           <div style="display:grid; gap:14px;">
