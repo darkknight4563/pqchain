@@ -1,0 +1,39 @@
+name: Testnet contribution
+description: Report node recovery, miner compatibility, a non-sensitive bug or a tool.
+title: "[Testnet] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports are public. Omit keys, seed phrases, addresses, IPs and identifying logs.
+        For security issues, use private reporting if available or request a private contact without posting details.
+        Participation earns no money, tokens or claim on future rewards.
+  - type: dropdown
+    id: category
+    attributes:
+      label: What did you test?
+      options:
+        - Node uptime or recovery
+        - Miner compatibility or performance
+        - Non-sensitive bug
+        - Tool or documentation
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version or commit, OS and hardware
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How can another operator verify your result?
+      description: Include steps, expected and observed results, and sanitized evidence or a pull request. For uptime include the UTC window, sampling interval, gaps and recovery time.
+    validations:
+      required: true
+  - type: input
+    id: credit
+    attributes:
+      label: Optional public credit
+      description: Enter the handle you want credited in release notes if verified. Leave blank to decline credit.
