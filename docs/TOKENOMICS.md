@@ -13,6 +13,7 @@
 | **Difficulty Retargeting** | 256-bit compact target (`nBits`), ×4 / ÷4 clamped retarget | Every 10 blocks |
 | **Coinbase Maturity** | **100 confirmations** before spending coinbase rewards | 100 blocks |
 | **Premine** | **0%** | 0% |
+| **Founder/dev fund** | to be decided after legal review, fully disclosed and vested before mainnet. | Testnet treasury only |
 
 ---
 
@@ -31,7 +32,7 @@ Fees go to miners. The 1,000 basis point split tests treasury payouts. The found
 
 ## 3. Mainnet plan and launch requirements
 
-Start with a fresh genesis and no presale or premine. Founder funding and the final subsidy split remain undecided pending legal review. The testnet split sets no mainnet entitlement. Publish the final distribution rules before launch. Development funding can come from grants and optional paid services. No grants are assumed.
+Start with a fresh genesis and no presale or premine. The final subsidy split remains undecided. The testnet split sets no mainnet entitlement. Publish the final distribution rules before launch. Development funding can come from grants and optional paid services. No grants are assumed.
 
 Before launch:
 
