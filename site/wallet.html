@@ -316,6 +316,23 @@
         </div>
         <div id="restoreToast" class="toast"></div>
       </div>
+
+      <!-- Public, read-only address lookup: no keys, no admin token -->
+      <div id="lookupCard" class="card">
+        <h2>
+          <span>Look Up Any Address</span>
+          <span class="pill">Read-Only</span>
+        </h2>
+        <p class="small muted">See the balance and full confirmed history of any <code>pq1…</code> address, including mining rewards. No wallet or keys needed.</p>
+        <div class="row-tight">
+          <input id="lookupInput" placeholder="pq1…" style="flex:1;" onkeydown="if(event.key==='Enter') lookupAddress()" />
+          <button onclick="lookupAddress()">Look Up</button>
+        </div>
+        <div id="lookupBalance" class="small" style="margin-top:12px;"></div>
+        <div id="lookupSummary" class="small muted"></div>
+        <div id="lookupBox" class="small muted"></div>
+        <button id="lookupMore" class="secondary hidden" style="width:100%;" onclick="loadMoreHistory('lookup')">Load older transactions</button>
+      </div>
     </section>
 
     <!-- =================================================================== -->
@@ -409,10 +426,12 @@
       <!-- TAB 3: ACTIVITY -->
       <div id="tabActivity" class="card hidden">
         <h2>
-          <span>Recent Transactions</span>
+          <span>Transaction History</span>
           <button class="sm secondary" onclick="loadHistory()">Refresh</button>
         </h2>
+        <div id="historySummary" class="small muted"></div>
         <div id="historyBox" class="small muted">Loading confirmed transactions…</div>
+        <button id="historyMore" class="secondary hidden" style="width:100%;" onclick="loadMoreHistory('history')">Load older transactions</button>
       </div>
 
       <!-- TAB 4: ADVANCED / DEVELOPER TOOLS -->
@@ -1095,54 +1114,143 @@
     // =========================================================================
     // Activity History & SPV Proofs
     // =========================================================================
-    async function loadHistory() {
-      const acct = activeAccount();
-      if (!acct) return;
-      try {
-        const res = await fetch(`${rpcBase()}/rosetta/search/transactions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            network_identifier: { blockchain: 'pqchain', network: 'testnet' },
-            account_identifier: { address: acct.address },
-            limit: 15,
-          }),
-        });
-        const d = await res.json();
-        const txs = d.transactions || [];
-        if (txs.length === 0) {
-          $('historyBox').innerHTML = '<div class="muted">No confirmed transactions for this address yet. Claim 5 PQC from the Faucet tab or mine a block!</div>';
-          return;
-        }
-        $('historyBox').innerHTML = txs.map(item => {
-          const h = item.block_identifier.index;
-          const txid = item.transaction.transaction_identifier.hash;
-          let delta = 0;
-          for (const op of item.transaction.operations || []) {
-            if (op.account?.address === acct.address && op.amount?.value) delta += Number(op.amount.value);
-          }
-          const sign = delta >= 0 ? '+' : '';
-          const col = delta >= 0 ? 'var(--ok)' : 'var(--warn)';
-          return `
-            <div class="tx-item mono">
-              <div class="row-tight" style="justify-content:space-between;">
-                <div><strong>Block #${h}</strong> · ${esc(txid.slice(0, 14))}…</div>
-                <span style="color:${col}; font-weight:700;">${sign}${(delta / 1e8).toFixed(4)} PQC</span>
-              </div>
-              <div class="row-tight" style="justify-content:space-between; margin-top:8px;">
-                <span class="muted xs" id="spv-res-${esc(txid.slice(0, 10))}">Confirmed on-chain</span>
-                <button class="secondary sm" onclick="verifyTxSpv('${esc(txid)}')">Verify SPV Proof</button>
-              </div>
-            </div>
-          `;
-        }).join('');
-      } catch {
-        $('historyBox').innerHTML = '<div class="muted">Unable to load history from node RPC.</div>';
+    // One history list per view: 'history' (unlocked wallet) and 'lookup' (any address).
+    // The node pages newest-first via offset/limit (max 200) and returns total_count.
+    const HISTORY_PAGE = 50;
+    const historyState = {};
+
+    function fmtPqc(quanta) {
+      return (quanta / 1e8).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+    }
+
+    function classifyTx(item, address) {
+      let delta = 0;
+      let coinbase = false;
+      for (const op of item.transaction.operations || []) {
+        if (op.type === 'COINBASE') coinbase = true;
+        if (op.account?.address === address && op.amount?.value) delta += Number(op.amount.value);
+      }
+      const kind = coinbase ? 'Mining reward' : delta > 0 ? 'Received' : delta < 0 ? 'Sent' : 'Self-transfer';
+      return { kind, delta };
+    }
+
+    function historyRow(prefix, item, address) {
+      const h = item.block_identifier.index;
+      const txid = item.transaction.transaction_identifier.hash;
+      const { kind, delta } = classifyTx(item, address);
+      const sign = delta >= 0 ? '+' : '';
+      const col = delta >= 0 ? 'var(--ok)' : 'var(--warn)';
+      const pill = kind === 'Mining reward' ? 'purple' : kind === 'Sent' ? 'amber' : 'ok';
+      return `
+        <div class="tx-item mono">
+          <div class="row-tight" style="justify-content:space-between;">
+            <div><span class="pill ${pill}">${kind}</span> <strong>Block #${h}</strong> · <span title="${esc(txid)}">${esc(txid.slice(0, 14))}…</span></div>
+            <span style="color:${col}; font-weight:700;">${sign}${fmtPqc(delta)} PQC</span>
+          </div>
+          <div class="row-tight" style="justify-content:space-between; margin-top:8px;">
+            <span class="muted xs" id="spv-${prefix}-${esc(txid.slice(0, 10))}">Confirmed on-chain</span>
+            <button class="secondary sm" onclick="verifyTxSpv('${esc(txid)}', '${prefix}')">Verify SPV Proof</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHistoryState(prefix) {
+      const st = historyState[prefix];
+      const box = $(`${prefix}Box`);
+      const more = $(`${prefix}More`);
+      if (st.items.length === 0) {
+        $(`${prefix}Summary`).textContent = '';
+        box.innerHTML = prefix === 'history'
+          ? '<div class="muted">No confirmed transactions for this address yet. Claim 5 PQC from the Faucet tab or mine a block!</div>'
+          : '<div class="muted">No confirmed transactions for this address yet.</div>';
+        more.classList.add('hidden');
+        return;
+      }
+      const rewards = st.items.filter(i => classifyTx(i, st.address).kind === 'Mining reward').length;
+      $(`${prefix}Summary`).textContent =
+        `${st.total.toLocaleString()} confirmed transaction${st.total === 1 ? '' : 's'}, newest first. ` +
+        `Showing ${st.items.length.toLocaleString()} (${rewards.toLocaleString()} mining reward${rewards === 1 ? '' : 's'}).`;
+      box.innerHTML = st.items.map(i => historyRow(prefix, i, st.address)).join('');
+      more.classList.toggle('hidden', st.nextOffset == null);
+      if (st.nextOffset != null) {
+        more.textContent = `Load older transactions (${(st.total - st.items.length).toLocaleString()} more)`;
       }
     }
 
-    async function verifyTxSpv(txid) {
-      const el = $(`spv-res-${txid.slice(0, 10)}`);
+    async function fetchHistoryPage(address, offset) {
+      const res = await fetch(`${rpcBase()}/rosetta/search/transactions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          network_identifier: { blockchain: 'pqchain', network: 'testnet' },
+          account_identifier: { address },
+          offset,
+          limit: HISTORY_PAGE,
+        }),
+      });
+      if (!res.ok) throw new Error(`node returned HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function startHistory(prefix, address) {
+      historyState[prefix] = { address, items: [], total: 0, nextOffset: 0 };
+      $(`${prefix}Box`).innerHTML = '<div class="muted">Loading confirmed transactions…</div>';
+      $(`${prefix}More`).classList.add('hidden');
+      await loadMoreHistory(prefix);
+    }
+
+    async function loadMoreHistory(prefix) {
+      const st = historyState[prefix];
+      if (!st || st.nextOffset == null) return;
+      const more = $(`${prefix}More`);
+      more.disabled = true;
+      try {
+        const d = await fetchHistoryPage(st.address, st.nextOffset);
+        if (historyState[prefix] !== st) return; // a newer lookup replaced this one
+        st.items.push(...(d.transactions || []));
+        st.total = d.total_count ?? st.items.length;
+        st.nextOffset = d.next_offset ?? null;
+        renderHistoryState(prefix);
+      } catch (e) {
+        $(`${prefix}Box`).innerHTML = `<div class="muted">Unable to load history from node RPC (${esc(e.message)}).</div>`;
+      } finally {
+        more.disabled = false;
+      }
+    }
+
+    async function loadHistory() {
+      const acct = activeAccount();
+      if (!acct) return;
+      await startHistory('history', acct.address);
+    }
+
+    async function lookupAddress() {
+      const address = $('lookupInput').value.trim();
+      if (!/^pq1[02-9ac-hj-np-z]{20,}$/.test(address)) {
+        $('lookupBalance').textContent = '';
+        $('lookupSummary').textContent = 'Enter a full pq1… address.';
+        $('lookupBox').innerHTML = '';
+        $('lookupMore').classList.add('hidden');
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set('address', address);
+      history.replaceState(null, '', url);
+      $('lookupBalance').textContent = '';
+      try {
+        const res = await fetch(`${rpcBase()}/api/address/${encodeURIComponent(address)}`);
+        if (res.ok) {
+          const d = await res.json();
+          const n = (d.utxos || []).length;
+          $('lookupBalance').innerHTML = `<strong>Balance: ${fmtPqc(d.balance_quanta || 0)} PQC</strong> · ${n.toLocaleString()} unspent output${n === 1 ? '' : 's'}`;
+        }
+      } catch {}
+      await startHistory('lookup', address);
+    }
+
+    async function verifyTxSpv(txid, prefix = 'history') {
+      const el = $(`spv-${prefix}-${txid.slice(0, 10)}`);
       try {
         const proof = await (await fetch(`${rpcBase()}/api/spv/proof/${txid}`)).json();
         const ver = await (await fetch(`${rpcBase()}/api/spv/verify`, {
@@ -1356,9 +1464,20 @@
       refreshFaucetStatus();
     }
 
+    const discoverPublicConfigDone = discoverPublicConfig();
     initWelcomeView();
+    {
+      const q = new URLSearchParams(window.location.search).get('address');
+      if (q) {
+        $('lookupInput').value = q;
+        // Wait for /config.json so the lookup hits the right node.
+        discoverPublicConfigDone.then(() => {
+          lookupAddress();
+          $('lookupCard').scrollIntoView({ behavior: 'smooth' });
+        });
+      }
+    }
     loadWasm().catch(e => { $('wasmStatus').textContent = `WASM load error: ${e.message}`; });
-    discoverPublicConfig();
   </script>
 </body>
 </html>
