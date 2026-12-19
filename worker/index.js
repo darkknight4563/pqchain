@@ -10,6 +10,8 @@ const ROUTE_MAP = {
   "/wallet/pqchain_wallet.wasm": "/pqchain_wallet.wasm",
   "/whitepaper": "/whitepaper.html",
   "/whitepaper/": "/whitepaper.html",
+  "/services": "/services.html",
+  "/services/": "/services.html",
 };
 
 // Strictly allowlist read-only public RPC + signed-tx broadcast paths when proxying to PUBLIC_SEED_RPC.

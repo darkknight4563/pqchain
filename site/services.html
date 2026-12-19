@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PQChain Engineering Lab | Post-quantum signature testing for your team</title>
+<meta name="description" content="Hands-on post-quantum cryptography engineering from the developer of PQChain: a 60-minute workshop, a custom ML-DSA / SLH-DSA benchmark on your hardware, or a small proof of concept. Fixed NOK prices.">
+<style>
+@font-face{font-family:Inter;font-weight:600;src:url(/fonts/inter-latin-600-normal.woff) format("woff");font-display:swap}
+@font-face{font-family:Inter;font-weight:800;src:url(/fonts/inter-latin-800-normal.woff) format("woff");font-display:swap}
+:root{--bg:#070b14;--paper:#0f172a;--line:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--soft:#cbd5e1;--cyan:#38bdf8;--mint:#5cf2b0;--warn:#fbbf24;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--sans)}
+a{color:var(--cyan)}
+.top{position:sticky;top:0;z-index:5;background:rgba(7,11,20,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top div{max-width:1040px;margin:auto;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-weight:800;letter-spacing:.08em;color:#fff;text-decoration:none}
+.top nav a{font-size:13px;font-weight:600;color:var(--soft);text-decoration:none;margin-left:16px}
+.top nav a.cta{color:#04101d;background:var(--cyan);padding:7px 14px;border-radius:8px}
+main{max-width:1040px;margin:auto;padding:0 24px}
+section{padding:48px 0;border-bottom:1px solid var(--line)}
+.eyebrow{font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mint)}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.1;margin:.35em 0;max-width:780px;color:#fff;font-weight:800}
+h2{font-size:26px;margin:0 0 12px;color:#fff}
+h3{margin:0 0 6px;font-size:19px;color:#fff}
+p{max-width:720px;color:var(--soft)}
+.lead{font-size:18px}
+.notice{border-left:3px solid var(--warn);background:rgba(251,191,36,.07);padding:12px 16px;border-radius:0 10px 10px 0;font-size:14px;max-width:760px;color:var(--soft)}
+.offers{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:24px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:24px;display:flex;flex-direction:column}
+.card.hi{border-color:var(--cyan)}
+.price{font-size:30px;font-weight:800;color:#fff;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+.price small{font-size:14px;font-weight:600;color:var(--muted)}
+.card ul{padding-left:18px;margin:14px 0;color:var(--soft);font-size:14px;flex:1}
+.card li{margin:6px 0}
+.card .meta{font:12px var(--mono);color:var(--muted)}
+.btn{display:inline-block;text-align:center;font-weight:600;font-size:14px;text-decoration:none;padding:10px 16px;border-radius:9px;border:1px solid var(--cyan);color:var(--cyan)}
+.btn.fill{background:var(--cyan);color:#04101d}
+label{font-weight:600;color:var(--soft)}
+input{display:block;background:#12213a;padding:9px 11px;color:#fff;border:1px solid #3b5b80;font:inherit;border-radius:8px;width:220px;margin:8px 0 22px}
+.bar{margin:16px 0;max-width:760px}
+.bar output{float:right;font-variant-numeric:tabular-nums;color:#fff}
+.bar i{display:block;height:10px;background:linear-gradient(90deg,var(--cyan),var(--mint));border-radius:3px;margin-top:7px}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px;margin-top:12px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:18px}
+.steps div{border-top:2px solid var(--line);padding-top:12px}
+.steps b{color:var(--mint);font-family:var(--mono)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.two ul{color:var(--soft);padding-left:18px}
+.contact{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:28px}
+code{font-family:var(--mono);font-size:.9em;color:#7dd3fc}
+footer{max-width:1040px;margin:auto;padding:28px 24px 48px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:820px){.offers,.steps,.two{grid-template-columns:1fr}.top nav a:not(.cta){display:none}.bar output{float:none;display:block}}
+@media print{.top{position:static}body,p,.card,.contact{background:#fff;color:#000}h1,h2,h3,.price{color:#000}}
+</style>
+</head>
+<body>
+<header class="top"><div>
+  <a class="brand" href="/">PQCHAIN</a>
+  <nav>
+    <a href="#offers">Offers</a>
+    <a href="#lab">Sizing lab</a>
+    <a href="#how">How it works</a>
+    <a href="/whitepaper">Whitepaper</a>
+    <a class="cta" href="#contact">Book a call</a>
+  </nav>
+</div></header>
+
+<main>
+<section>
+  <div class="eyebrow">PQChain Engineering Lab</div>
+  <h1>Test post-quantum signatures on your own workload before you migrate.</h1>
+  <p class="lead">NIST published ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) in 2024, and migration roadmaps now point teams toward them. The open questions are practical: how big do your messages, certificates and records get, how fast is signing on your devices, and which parameter set fits? I built PQChain, an open-source blockchain that uses these algorithms end to end, and I can help you answer those questions with real measurements.</p>
+  <p class="notice"><strong>Plain scope.</strong> This is engineering measurement and prototyping, not a security audit, certification or compliance sign-off. PQChain itself is unaudited testnet software with no monetary value. No tokens, wallets or production secrets are involved in any engagement.</p>
+  <p><a class="btn fill" href="#contact">Book a free 15-minute scoping call</a> &nbsp; <a class="btn" href="#offers">See prices</a></p>
+</section>
+
+<section id="offers">
+  <div class="eyebrow">Fixed-price offers</div>
+  <h2>Three ways to start</h2>
+  <p>Prices in Norwegian kroner. Remote by default; Oslo on site by arrangement. You get a written findings sheet and the commands to reproduce every number.</p>
+  <div class="offers">
+    <div class="card">
+      <span class="meta">60 minutes · remote</span>
+      <h3>PQC engineering workshop</h3>
+      <div class="price">2,500 <small>NOK</small></div>
+      <ul>
+        <li>Bring one workflow (signing, firmware updates, document seals, API auth) and a target machine</li>
+        <li>Live run of ML-DSA and SLH-DSA on synthetic data</li>
+        <li>Size and speed comparison against what you use today</li>
+        <li>One-page findings sheet within 2 working days</li>
+      </ul>
+      <a class="btn" href="mailto:CEO.PQChain@outlook.com?subject=PQC%20workshop%20enquiry">Book the workshop</a>
+    </div>
+    <div class="card hi">
+      <span class="meta">About 1 week · your hardware</span>
+      <h3>Custom performance benchmark</h3>
+      <div class="price">5,000 <small>NOK</small></div>
+      <ul>
+        <li>ML-DSA-44/65/87 and SLH-DSA (fast and small variants) on your servers, laptops or embedded boards</li>
+        <li>Sign, verify and keygen timings with proper sample sizes</li>
+        <li>Storage and bandwidth model for your real record volumes</li>
+        <li>Short report with a parameter-set recommendation and reproducible scripts</li>
+      </ul>
+      <a class="btn fill" href="mailto:CEO.PQChain@outlook.com?subject=PQC%20benchmark%20enquiry">Request a benchmark</a>
+    </div>
+    <div class="card">
+      <span class="meta">2–4 weeks · scoped together</span>
+      <h3>Proof of concept</h3>
+      <div class="price">from 25,000 <small>NOK</small></div>
+      <ul>
+        <li>A small working prototype: a PQ-signed ledger, audit log, update channel or hybrid signature flow</li>
+        <li>Built in Rust on the open PQChain codebase, or on your stack</li>
+        <li>Source code handed over under the project's MIT / Apache-2.0 licences</li>
+        <li>Demo session and written limitations</li>
+      </ul>
+      <a class="btn" href="mailto:CEO.PQChain@outlook.com?subject=PQC%20proof%20of%20concept">Discuss a PoC</a>
+    </div>
+  </div>
+  <p style="font-size:14px;margin-top:18px">Introductory prices for the first engagements. Workshop and benchmark fees are invoiced after delivery; a PoC is invoiced half at start and half at handover.</p>
+</section>
+
+<section id="lab">
+  <div class="eyebrow">Free sizing lab</div>
+  <h2>How much space will your signatures need?</h2>
+  <p>Estimate daily storage for three post-quantum signature formats. Each record carries one public key and one signature. Reusing a stored key changes the result.</p>
+  <label>Signed records per day<input id="volume" type="number" min="1" max="1000000000" step="1" value="10000"></label>
+  <div aria-live="polite">
+    <div class="bar">ML-DSA-65 <output></output><i style="width:30.73%"></i></div>
+    <div class="bar">SLH-DSA-SHAKE-128s <output></output><i style="width:46.07%"></i></div>
+    <div class="bar">SLH-DSA-SHAKE-128f <output></output><i style="width:100%"></i></div>
+  </div>
+  <p style="font-size:14px">Bars compare bytes per record (key + signature). Totals exclude message bodies, certificates, protocol overhead and replication. 1 MB = 1,000,000 bytes.</p>
+
+  <h3 style="margin-top:30px">One benchmark run on one laptop</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Algorithm</th><th>Public key (bytes)</th><th>Signature (bytes)</th><th>Sign (ms)</th><th>Verify (ms)</th><th>Runs</th></tr></thead>
+    <tbody>
+      <tr><td>ML-DSA-65</td><td>1,952</td><td>3,309</td><td>1.274</td><td>0.164</td><td>20</td></tr>
+      <tr><td>SLH-DSA-SHAKE-128s</td><td>32</td><td>7,856</td><td>1,824.081</td><td>1.373</td><td>2</td></tr>
+      <tr><td>SLH-DSA-SHAKE-128f</td><td>32</td><td>17,088</td><td>91.398</td><td>4.119</td><td>5</td></tr>
+    </tbody>
+  </table></div>
+  <p style="font-size:14px">Intel Core i5-13420H, Windows, <code>pqchain bench --iterations 20</code>, mean time per operation. The samples are small, so treat these timings as illustrative. Your hardware and workload will differ; that is what the paid benchmark measures.</p>
+</section>
+
+<section id="how">
+  <div class="eyebrow">How it works</div>
+  <h2>From first call to findings</h2>
+  <div class="steps">
+    <div><b>01</b><h3>Scoping call</h3><p>15 minutes, free. You describe the workflow and the hardware; I confirm whether a workshop, benchmark or PoC fits, or tell you if none does.</p></div>
+    <div><b>02</b><h3>Measure</h3><p>We run tests on synthetic data on machines you control. You never share production keys, customer data or credentials.</p></div>
+    <div><b>03</b><h3>Deliver</h3><p>Written findings, raw numbers and scripts you can re-run yourself. Follow-up questions by email for 14 days.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="two">
+    <div>
+      <div class="eyebrow">What you get</div>
+      <ul>
+        <li>Numbers from your own hardware, not vendor slides</li>
+        <li>Implementations of NIST FIPS 203, 204 and 205 in safe Rust, open source on <a href="https://github.com/darkknight4563/pqchain" rel="noopener">GitHub</a></li>
+        <li>Experience running these algorithms in a live public testnet with outside participants</li>
+        <li>Clear written limits on what was and was not tested</li>
+      </ul>
+    </div>
+    <div>
+      <div class="eyebrow">What this is not</div>
+      <ul>
+        <li>Not a cryptographic audit or penetration test</li>
+        <li>Not a certification (FIPS 140-3, Common Criteria) or legal or compliance advice</li>
+        <li>Not an offer of, or related to, any crypto-asset or token</li>
+        <li>No guarantee of throughput or security in your production system</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="contact">
+  <div class="contact">
+    <div class="eyebrow">Contact</div>
+    <h2>Book a free 15-minute scoping call</h2>
+    <p>Email <a href="mailto:CEO.PQChain@outlook.com?subject=PQC%20scoping%20call">CEO.PQChain@outlook.com</a> with your workflow, target hardware and a rough timeline. I reply within one working day, in English or Norwegian. You can also send a DM to <a href="https://x.com/PQChainHQ" rel="noopener">@PQChainHQ</a> on X.</p>
+    <a class="btn fill" href="mailto:CEO.PQChain@outlook.com?subject=PQC%20scoping%20call&amp;body=Workflow%3A%0AHardware%3A%0ATimeline%3A%0A">Email to book</a>
+  </div>
+</section>
+</main>
+
+<footer>
+  PQChain is open-source, unaudited testnet software. The testnet coin has no monetary value and is not offered for sale. Engineering services are paid in NOK for engineering work only. Nothing on this site is financial or investment advice. Benchmark figures come from a single local run of an existing release binary whose source revision was not independently verified (SHA-256 BE68C5629815BE3D6FB90A4D8BD3229ACFACDF16985647774851B021403B64E8).
+  <br><a href="/">Testnet</a> · <a href="/whitepaper">Whitepaper</a> · <a href="https://github.com/darkknight4563/pqchain" rel="noopener">Source</a>
+</footer>
+
+<script>
+const input = document.querySelector('#volume');
+const outs = document.querySelectorAll('#lab output');
+const perRecord = [5261, 7888, 17120];
+function update() {
+  const n = input.valueAsNumber;
+  const ok = Number.isInteger(n) && n >= 1 && n <= 1e9;
+  outs.forEach((el, j) => {
+    el.textContent = ok
+      ? (n * perRecord[j] / 1e6).toLocaleString('en-US', { maximumFractionDigits: 3 }) + ' MB / day'
+      : 'Enter 1 to 1,000,000,000 whole records';
+  });
+}
+input.addEventListener('input', update);
+update();
+</script>
+</body>
+</html>
